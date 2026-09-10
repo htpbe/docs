@@ -134,13 +134,9 @@ Response:
   "filename": "modified-high.pdf",
   "check_date": null,
   "file_size": 1048576,
-  "algorithm_version": "2.37.1",
-  "current_algorithm_version": "2.37.1",
+  "algorithm_version": "2.44.5",
+  "current_algorithm_version": "2.44.5",
   "status": "modified",
-  "origin": {
-    "type": "institutional",
-    "software": null
-  },
   "creation_date": 1704067200,
   "modification_date": 1710528300,
   "creator": "Adobe Acrobat Pro DC",
@@ -160,7 +156,12 @@ Response:
   "object_count": 480,
   "has_javascript": false,
   "has_embedded_files": false,
-  "modification_markers": ["HTPBE_EDITING_TOOL_FINGERPRINT"]
+  "modification_markers": ["HTPBE_EDITING_TOOL_FINGERPRINT"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -238,9 +239,9 @@ Use these to test fields that require specific scenarios not covered by the stan
 
 Use these to test error-handling paths. Unlike mock result URLs, these return an error response from `POST /analyze` directly — they have no check ID and cannot be used with `GET /result/{id}`.
 
-| URL                                              | HTTP Status | `code`             | Notes                                                                                                            |
-| ------------------------------------------------ | ----------- | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `https://api.htpbe.tech/v1/test/trigger-402.pdf` | `402`       | `payment_required` | Simulates no active subscription. Only testable via this trigger — test keys bypass the real subscription check. |
+| URL                                              | HTTP Status | `code`             | Notes                                                                                                                                                       |
+| ------------------------------------------------ | ----------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `https://api.htpbe.tech/v1/test/trigger-402.pdf` | `402`       | `payment_required` | Synthetic trigger for the out-of-credits path. A test key never debits credits, so this URL is the only way to exercise the `402` response with a test key. |
 
 ---
 
@@ -269,7 +270,7 @@ curl -s https://api.htpbe.tech/v1/result/00000000-0000-4000-8000-000000000001 \
 - `status` is `"intact"`
 - `modification_markers` is an empty array `[]`
 - `creation_date` is non-null
-- `origin.type` is `"institutional"`
+- `usage_caution.recommended_action` is `"no_action"`
 
 ---
 
@@ -293,26 +294,26 @@ curl -s https://api.htpbe.tech/v1/result/00000000-0000-4000-8000-000000000005 \
 # inconclusive (consumer software origin)
 curl -s https://api.htpbe.tech/v1/result/00000000-0000-4000-8000-000000000011 \
   -H "Authorization: Bearer htpbe_test_YOUR_TEST_KEY" \
-  | jq '.status, .status_reason, .origin'
+  | jq '.status, .status_reason, .producer'
 # → "inconclusive"
 # → "consumer_software_origin"
-# → { "type": "consumer_software", "software": "Microsoft Excel" }
+# → "Microsoft: Print To PDF"
 
 # inconclusive (online editor origin)
 curl -s https://api.htpbe.tech/v1/result/00000000-0000-4000-8000-000000000014 \
   -H "Authorization: Bearer htpbe_test_YOUR_TEST_KEY" \
-  | jq '.status, .status_reason, .origin'
+  | jq '.status, .status_reason, .producer'
 # → "inconclusive"
 # → "online_editor_origin"
-# → { "type": "online_editor", "software": "iLovePDF" }
+# → "iLovePDF"
 
 # inconclusive (scanned document)
 curl -s https://api.htpbe.tech/v1/result/00000000-0000-4000-8000-000000000015 \
   -H "Authorization: Bearer htpbe_test_YOUR_TEST_KEY" \
-  | jq '.status, .status_reason, .origin'
+  | jq '.status, .status_reason, .producer'
 # → "inconclusive"
 # → "scanned_document"
-# → { "type": "scanned", "software": null }
+# → null
 ```
 
 ---
@@ -443,13 +444,13 @@ Expected HTTP status: `403`
 
 Some error codes and edge cases cannot be triggered by the normal test mock flow but have dedicated workarounds:
 
-| Scenario                             | How to test                                                                                                                                                        |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `402 payment_required`               | Use `https://api.htpbe.tech/v1/test/trigger-402.pdf` — test keys skip the real subscription check, so this is the only way to reach this code path with a test key |
-| `403 inactive_client`                | Cannot be triggered with a test key. Test using a live key on a deactivated account (contact support)                                                              |
-| `outdated_warning` field             | Use `https://api.htpbe.tech/v1/test/outdated-version.pdf` — this mock returns `algorithm_version: "1.0.0"`, which triggers `outdated_warning` in the response      |
-| `date_sequence_valid: false`         | Use `https://api.htpbe.tech/v1/test/date-sequence-invalid.pdf` — modification date is set before creation date                                                     |
-| `metadata_completeness_score` ranges | Test mocks return a variety of scores (0–80). See the `metadata_completeness_score` column in the full response reference below for per-mock values                |
+| Scenario                             | How to test                                                                                                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `402 payment_required`               | Use `https://api.htpbe.tech/v1/test/trigger-402.pdf` — a test key never debits credits, so this synthetic trigger is the only way to reach the `402` code path with a test key |
+| `403 inactive_client`                | Cannot be triggered with a test key. Test using a live key on a deactivated account (contact support)                                                                          |
+| `outdated_warning` field             | Use `https://api.htpbe.tech/v1/test/outdated-version.pdf` — this mock returns `algorithm_version: "1.0.0"`, which triggers `outdated_warning` in the response                  |
+| `date_sequence_valid: false`         | Use `https://api.htpbe.tech/v1/test/date-sequence-invalid.pdf` — modification date is set before creation date                                                                 |
+| `metadata_completeness_score` ranges | Test mocks return a variety of scores (0–80). See the `metadata_completeness_score` column in the full response reference below for per-mock values                            |
 
 ---
 
@@ -503,19 +504,15 @@ console.assert(tampered.signature_removed === true);
 const inconclusive = await analyzeAndGetResult('inconclusive.pdf');
 console.assert(inconclusive.status === 'inconclusive');
 console.assert(inconclusive.status_reason === 'consumer_software_origin');
-console.assert(inconclusive.origin.type === 'consumer_software');
 
 const onlineEditor = await analyzeAndGetResult('inconclusive-online-editor.pdf');
 console.assert(onlineEditor.status === 'inconclusive');
 console.assert(onlineEditor.status_reason === 'online_editor_origin');
-console.assert(onlineEditor.origin.type === 'online_editor');
-console.assert(onlineEditor.origin.software === 'iLovePDF');
+console.assert(onlineEditor.producer === 'iLovePDF');
 
 const scanned = await analyzeAndGetResult('scanned-document.pdf');
 console.assert(scanned.status === 'inconclusive');
 console.assert(scanned.status_reason === 'scanned_document');
-console.assert(scanned.origin.type === 'scanned');
-console.assert(scanned.origin.software === null);
 
 // Since IDs are deterministic you can skip POST and call GET directly:
 const result = await fetch(`${BASE_URL}/result/00000000-0000-4000-8000-000000000001`, {
@@ -567,21 +564,18 @@ assert result["has_javascript"] is True
 result = analyze_and_get_result("inconclusive.pdf")
 assert result["status"] == "inconclusive"
 assert result["status_reason"] == "consumer_software_origin"
-assert result["origin"]["software"] == "Microsoft Excel"
+assert result["creator"] == "Microsoft Excel 2019"
 
 # Test inconclusive (online editor)
 result = analyze_and_get_result("inconclusive-online-editor.pdf")
 assert result["status"] == "inconclusive"
 assert result["status_reason"] == "online_editor_origin"
-assert result["origin"]["type"] == "online_editor"
-assert result["origin"]["software"] == "iLovePDF"
+assert result["producer"] == "iLovePDF"
 
 # Test inconclusive (scanned document)
 result = analyze_and_get_result("scanned-document.pdf")
 assert result["status"] == "inconclusive"
 assert result["status_reason"] == "scanned_document"
-assert result["origin"]["type"] == "scanned"
-assert result["origin"]["software"] is None
 ```
 
 ---
@@ -630,7 +624,7 @@ Use this list before switching from test to live keys:
 
 - [ ] Application handles `status: "intact"` (original document)
 - [ ] Application handles `status: "modified"` at low, medium, and high risk
-- [ ] Application handles `status: "inconclusive"` with `status_reason: "consumer_software_origin"` and `origin.software` displayed to the user
+- [ ] Application handles `status: "inconclusive"` with `status_reason: "consumer_software_origin"` and the `creator`/`producer` tool displayed to the user
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "online_editor_origin"` (online editor, metadata stripped)
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "scanned_document"` (pure raster scan, no text layer)
 - [ ] Application falls back gracefully on any other `status_reason` — `unverifiable_metadata`, `filled_form_origin`, `fill_sign_origin` — without branching on the exact string (these are not reproducible via test URLs)
@@ -670,8 +664,6 @@ Original document, no modifications.
 ```json
 {
   "status": "intact",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-01-15T10:00:00.000Z",
     "modification_date": null,
@@ -692,7 +684,12 @@ Original document, no modifications.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "no_action",
+    "message": "No modification was detected. This is not a guarantee of authenticity — do not use this verdict as the sole basis for a consequential decision."
+  }
 }
 ```
 
@@ -708,8 +705,6 @@ Original document, metadata dates absent (common in auto-generated PDFs).
 ```json
 {
   "status": "intact",
-
-  "origin": { "type": "unknown", "software": null },
   "metadata": {
     "creation_date": null,
     "modification_date": null,
@@ -730,7 +725,12 @@ Original document, metadata dates absent (common in auto-generated PDFs).
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "no_action",
+    "message": "No modification was detected. This is not a guarantee of authenticity — do not use this verdict as the sole basis for a consequential decision."
+  }
 }
 ```
 
@@ -748,10 +748,6 @@ LibreOffice origin — integrity check not applicable.
   "status": "inconclusive",
   "status_reason": "consumer_software_origin",
 
-  "origin": {
-    "type": "consumer_software",
-    "software": "LibreOffice"
-  },
   "metadata": {
     "creation_date": "2024-03-01T12:00:00.000Z",
     "modification_date": "2024-03-01T12:00:00.000Z",
@@ -772,7 +768,12 @@ LibreOffice origin — integrity check not applicable.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "request_from_issuer",
+    "message": "The check could not confirm this document’s integrity, which is not proof of fraud. Confirm the content directly with the issuing organisation or route it to human review — do not treat inconclusive as an automatic rejection."
+  }
 }
 ```
 
@@ -790,10 +791,6 @@ Microsoft Excel origin — integrity check not applicable.
   "status": "inconclusive",
   "status_reason": "consumer_software_origin",
 
-  "origin": {
-    "type": "consumer_software",
-    "software": "Microsoft Excel"
-  },
   "metadata": {
     "creation_date": "2024-03-01T09:00:00.000Z",
     "modification_date": "2024-03-01T09:00:00.000Z",
@@ -814,7 +811,12 @@ Microsoft Excel origin — integrity check not applicable.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "request_from_issuer",
+    "message": "The check could not confirm this document’s integrity, which is not proof of fraud. Confirm the content directly with the issuing organisation or route it to human review — do not treat inconclusive as an automatic rejection."
+  }
 }
 ```
 
@@ -832,10 +834,6 @@ iLovePDF origin — processed through an online editing service, metadata stripp
   "status": "inconclusive",
   "status_reason": "online_editor_origin",
 
-  "origin": {
-    "type": "online_editor",
-    "software": "iLovePDF"
-  },
   "metadata": {
     "creation_date": null,
     "modification_date": null,
@@ -856,7 +854,12 @@ iLovePDF origin — processed through an online editing service, metadata stripp
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "request_from_issuer",
+    "message": "The check could not confirm this document’s integrity, which is not proof of fraud. Confirm the content directly with the issuing organisation or route it to human review — do not treat inconclusive as an automatic rejection."
+  }
 }
 ```
 
@@ -874,10 +877,6 @@ Pure raster scan — no text layer, no fonts, no metadata. Anyone can print and 
   "status": "inconclusive",
   "status_reason": "scanned_document",
 
-  "origin": {
-    "type": "scanned",
-    "software": null
-  },
   "metadata": {
     "creation_date": null,
     "modification_date": null,
@@ -898,7 +897,12 @@ Pure raster scan — no text layer, no fonts, no metadata. Anyone can print and 
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "request_from_issuer",
+    "message": "The check could not confirm this document’s integrity, which is not proof of fraud. Confirm the content directly with the issuing organisation or route it to human review — do not treat inconclusive as an automatic rejection."
+  }
 }
 ```
 
@@ -914,8 +918,6 @@ Digitally signed, no post-sign modifications.
 ```json
 {
   "status": "intact",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-03-05T10:00:00.000Z",
     "modification_date": null,
@@ -936,7 +938,12 @@ Digitally signed, no post-sign modifications.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "no_action",
+    "message": "No modification was detected. This is not a guarantee of authenticity — do not use this verdict as the sole basis for a consequential decision."
+  }
 }
 ```
 
@@ -952,8 +959,6 @@ Modification date 14 days after creation date.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-02-01T10:00:00.000Z",
     "modification_date": "2024-02-15T14:30:00.000Z",
@@ -974,7 +979,12 @@ Modification date 14 days after creation date.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_DATES_DISAGREE"]
+  "modification_markers": ["HTPBE_DATES_DISAGREE"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -990,8 +1000,6 @@ Minor modification — one incremental update.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-01-15T10:00:00.000Z",
     "modification_date": "2024-01-15T11:30:00.000Z",
@@ -1012,7 +1020,12 @@ Minor modification — one incremental update.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"]
+  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1028,8 +1041,6 @@ Moderate modification — creator/producer mismatch.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "consumer_software", "software": "Microsoft Word" },
   "metadata": {
     "creation_date": "2024-01-10T08:00:00.000Z",
     "modification_date": "2024-02-05T14:20:00.000Z",
@@ -1050,7 +1061,12 @@ Moderate modification — creator/producer mismatch.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"]
+  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1066,8 +1082,6 @@ Moderate modification — creator/producer mismatch.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-02-10T11:00:00.000Z",
     "modification_date": "2024-02-11T09:00:00.000Z",
@@ -1088,7 +1102,12 @@ Moderate modification — creator/producer mismatch.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"]
+  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1104,8 +1123,6 @@ Moderate modification — creator/producer mismatch.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-01-20T09:00:00.000Z",
     "modification_date": "2024-01-20T15:00:00.000Z",
@@ -1126,7 +1143,12 @@ Moderate modification — creator/producer mismatch.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"]
+  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1142,8 +1164,6 @@ Embedded file attachments added after creation.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-03-12T14:00:00.000Z",
     "modification_date": "2024-03-12T15:30:00.000Z",
@@ -1164,7 +1184,12 @@ Embedded file attachments added after creation.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": true },
-  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"]
+  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1180,8 +1205,6 @@ JavaScript code embedded in the PDF.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-03-10T10:00:00.000Z",
     "modification_date": "2024-03-10T11:00:00.000Z",
@@ -1202,7 +1225,12 @@ JavaScript code embedded in the PDF.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": true, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"]
+  "modification_markers": ["HTPBE_MULTIPLE_REVISION_LAYERS"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1218,8 +1246,6 @@ Significant modification — multiple saves, tool changed to PDFtk.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-01-01T00:00:00.000Z",
     "modification_date": "2024-03-15T18:45:00.000Z",
@@ -1240,7 +1266,12 @@ Significant modification — multiple saves, tool changed to PDFtk.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_EDITING_TOOL_FINGERPRINT"]
+  "modification_markers": ["HTPBE_EDITING_TOOL_FINGERPRINT"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1256,8 +1287,6 @@ Modified after digital signing — signature is now invalidated.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-02-01T09:00:00.000Z",
     "modification_date": "2024-02-10T14:00:00.000Z",
@@ -1278,7 +1307,12 @@ Modified after digital signing — signature is now invalidated.
     "modifications_after_signature": true
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_POST_SIGNATURE_EDIT"]
+  "modification_markers": ["HTPBE_POST_SIGNATURE_EDIT"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1294,8 +1328,6 @@ Digital signature was removed from the document.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-01-10T10:00:00.000Z",
     "modification_date": "2024-02-20T16:30:00.000Z",
@@ -1316,7 +1348,12 @@ Digital signature was removed from the document.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_SIGNATURE_REMOVED"]
+  "modification_markers": ["HTPBE_SIGNATURE_REMOVED"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1332,8 +1369,6 @@ Signature removed + JavaScript detected + 8-step modification chain.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "consumer_software", "software": "Microsoft Excel" },
   "metadata": {
     "creation_date": "2023-12-01T10:00:00.000Z",
     "modification_date": "2024-04-01T22:15:00.000Z",
@@ -1354,7 +1389,12 @@ Signature removed + JavaScript detected + 8-step modification chain.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": true, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_SIGNATURE_REMOVED"]
+  "modification_markers": ["HTPBE_SIGNATURE_REMOVED"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1370,8 +1410,6 @@ JavaScript + embedded files + signature removed. Maximum severity.
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-02-15T10:00:00.000Z",
     "modification_date": "2024-03-01T16:00:00.000Z",
@@ -1392,7 +1430,12 @@ JavaScript + embedded files + signature removed. Maximum severity.
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": true, "has_embedded_files": true },
-  "modification_markers": ["HTPBE_SIGNATURE_REMOVED"]
+  "modification_markers": ["HTPBE_SIGNATURE_REMOVED"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1408,8 +1451,6 @@ Modification date is before creation date — impossible in a normal workflow, i
 ```json
 {
   "status": "modified",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2024-05-01T12:00:00.000Z",
     "modification_date": "2024-03-01T08:00:00.000Z",
@@ -1430,7 +1471,12 @@ Modification date is before creation date — impossible in a normal workflow, i
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": ["HTPBE_DATES_DISAGREE"]
+  "modification_markers": ["HTPBE_DATES_DISAGREE"],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
+  }
 }
 ```
 
@@ -1448,8 +1494,6 @@ Analyzed with algorithm version `1.0.0` — triggers `outdated_warning` in the r
 ```json
 {
   "status": "intact",
-
-  "origin": { "type": "institutional", "software": null },
   "metadata": {
     "creation_date": "2023-06-01T10:00:00.000Z",
     "modification_date": null,
@@ -1470,7 +1514,12 @@ Analyzed with algorithm version `1.0.0` — triggers `outdated_warning` in the r
     "modifications_after_signature": false
   },
   "threats": { "has_javascript": false, "has_embedded_files": false },
-  "modification_markers": []
+  "modification_markers": [],
+  "usage_caution": {
+    "safe_for_automated_adverse_decision": false,
+    "recommended_action": "no_action",
+    "message": "No modification was detected. This is not a guarantee of authenticity — do not use this verdict as the sole basis for a consequential decision."
+  }
 }
 ```
 

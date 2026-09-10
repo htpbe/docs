@@ -217,18 +217,18 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 - **Type:** `string`
 - **Always Present:** Yes
 - **Description:** Version of the detection algorithm used when this check was performed. Defaults to `"1.0.0"` for records created before algorithm versioning was introduced.
-- **Format:** Semantic versioning (e.g., `"2.2.1"`)
+- **Format:** Semantic versioning (e.g., `"2.44.5"`)
 - **Usage:** Compare against the current version to determine if re-analysis is recommended
-- **Example:** `"2.2.1"`
+- **Example:** `"2.44.5"`
 
 ##### `current_algorithm_version`
 
 - **Type:** `string`
 - **Always Present:** Yes
 - **Description:** The current algorithm version running on the server
-- **Format:** Semantic versioning (e.g., `"2.2.1"`)
+- **Format:** Semantic versioning (e.g., `"2.44.5"`)
 - **Usage:** Compare `algorithm_version` against `current_algorithm_version` to determine if the check is outdated. If `algorithm_version !== current_algorithm_version`, the check was performed with an older algorithm and re-analysis is recommended.
-- **Example:** `"2.2.1"`
+- **Example:** `"2.44.5"`
 
 ##### `outdated_warning`
 
@@ -563,8 +563,8 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "contract.pdf",
   "check_date": 1736542583,
   "file_size": 245632,
-  "algorithm_version": "2.2.1",
-  "current_algorithm_version": "2.2.1",
+  "algorithm_version": "2.44.5",
+  "current_algorithm_version": "2.44.5",
   "status": "modified",
   "creation_date": 1704110400,
   "modification_date": 1707840000,
@@ -602,8 +602,8 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "inconclusive.pdf",
   "check_date": null,
   "file_size": 204800,
-  "algorithm_version": "2.2.1",
-  "current_algorithm_version": "2.2.1",
+  "algorithm_version": "2.44.5",
+  "current_algorithm_version": "2.44.5",
   "status": "inconclusive",
   "status_reason": "consumer_software_origin",
   "creation_date": 1709283600,
@@ -642,8 +642,8 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "inconclusive-online-editor.pdf",
   "check_date": null,
   "file_size": 312000,
-  "algorithm_version": "2.2.1",
-  "current_algorithm_version": "2.2.1",
+  "algorithm_version": "2.44.5",
+  "current_algorithm_version": "2.44.5",
   "status": "inconclusive",
   "status_reason": "online_editor_origin",
   "creation_date": null,
@@ -682,8 +682,8 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "scanned-document.pdf",
   "check_date": null,
   "file_size": 890000,
-  "algorithm_version": "2.2.1",
-  "current_algorithm_version": "2.2.1",
+  "algorithm_version": "2.44.5",
+  "current_algorithm_version": "2.44.5",
   "status": "inconclusive",
   "status_reason": "scanned_document",
   "creation_date": null,
@@ -757,19 +757,18 @@ Authentication errors (same as analyze endpoint).
 
 ---
 
-### 402 Payment Required
-
-No active subscription found for this API key.
-
-**See:** [analyze.md](./analyze.md#402-payment-required) for details.
-
----
-
 ### 403 Forbidden
 
-Access forbidden due to account status (deactivated key).
+Returned when the API key exists but has been deactivated.
 
-**See:** [analyze.md](./analyze.md#403-forbidden) for details.
+```json
+{
+  "error": "This API key has been deactivated. Please contact support.",
+  "code": "inactive_client"
+}
+```
+
+**Note:** `inactive_client` is the only 403 a read endpoint returns. The `test_url_required` and `account_restricted` cases are raised only by `POST /analyze`.
 
 ---
 

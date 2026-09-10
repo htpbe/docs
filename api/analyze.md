@@ -26,14 +26,40 @@ When a subscriber reaches their quota with no credit pack left — or a key has 
 
 ---
 
+## Idempotent Retries
+
+If a request times out, or your connection drops after you sent it, you cannot tell from the client side whether the server already processed it. Retrying blindly risks spending credit twice for the same document.
+
+Send an `Idempotency-Key` header (any string you generate, up to 255 characters — a UUID is a good choice) with a request you might need to retry. Reuse the **exact same value** when you retry that same logical request:
+
+- If the original request already completed successfully, the retry returns `201` with the **same** check `id` — no credit is spent again, and the document is not re-analyzed.
+- If the original request is still being processed, the retry returns `409` with error code `idempotency_key_in_progress`. Wait and retry with the **same** key — changing the key would start a second, independently-charged request.
+- If the original request failed (and its credit hold was released), the retry proceeds as a normal new request.
+- If the same key is sent again with a **different** `url`, the request is rejected with `422` and error code `idempotency_key_fingerprint_mismatch` — a key identifies one logical request for one document, never a pool of documents. Generate a new key for a new document.
+
+The key is scoped to your account and request source (a live API key and a web-app session for the same account are separate scopes) — a different account, or a different key on the same account made through a different source, can reuse the same string without colliding with yours. Two live API keys on the _same_ account share this scope. Omitting the header is fully supported: your request is processed exactly as it is today, with no idempotency guarantee.
+
+```bash
+curl -X POST https://api.htpbe.tech/v1/analyze \
+  -H "Authorization: Bearer htpbe_live_sk_1234567890abcdef" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 7c2f6b6e-1a3d-4b8a-9c3a-2e6f1d9b4a10" \
+  -d '{
+    "url": "https://example.com/documents/contract.pdf"
+  }'
+```
+
+---
+
 ## Request
 
 ### Headers
 
-| Header          | Type   | Required | Description                                                                                                                                                                                                                                                                |
-| --------------- | ------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Authorization` | string | **Yes**  | Bearer token with your API key (`Bearer htpbe_live_...` or `Bearer htpbe_test_...`). The `Bearer` prefix is recommended but optional — sending the raw key directly is also accepted, but only if the key starts with `htpbe_` (e.g., `Authorization: htpbe_live_sk_...`). |
-| `Content-Type`  | string | **Yes**  | Must be `application/json`                                                                                                                                                                                                                                                 |
+| Header            | Type   | Required | Description                                                                                                                                                                                                                                                                |
+| ----------------- | ------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Authorization`   | string | **Yes**  | Bearer token with your API key (`Bearer htpbe_live_...` or `Bearer htpbe_test_...`). The `Bearer` prefix is recommended but optional — sending the raw key directly is also accepted, but only if the key starts with `htpbe_` (e.g., `Authorization: htpbe_live_sk_...`). |
+| `Content-Type`    | string | **Yes**  | Must be `application/json`                                                                                                                                                                                                                                                 |
+| `Idempotency-Key` | string | No       | A key you generate (up to 255 characters) that makes a retry of the exact same logical request safe — see [Idempotent Retries](#idempotent-retries) below.                                                                                                                 |
 
 ### Body Parameters
 
@@ -343,7 +369,7 @@ Authentication failed.
 }
 ```
 
-**Cause:** Live key (`htpbe_live_*`) not found in database or has been revoked.
+**Cause:** Live key (`htpbe_live_*`) is missing, malformed, or not recognised. A key that exists but has been deactivated returns `403` (`inactive_client`) instead.
 
 **Solution:**
 
@@ -437,6 +463,22 @@ Access forbidden due to account status.
 
 ---
 
+### 409 Conflict
+
+```json
+{
+  "error": "A request with this Idempotency-Key is already in progress for this account",
+  "code": "idempotency_key_in_progress",
+  "details": "Retry shortly. Do not change the idempotency key — that would spend credit twice."
+}
+```
+
+**Cause:** Another request using the same `Idempotency-Key` (see [Idempotent Retries](#idempotent-retries)) is still being processed for your account.
+
+**Solution:** Wait briefly and retry with the **same** `Idempotency-Key`. Do not switch to a new key just to get past this error — that starts an independently-charged second request.
+
+---
+
 ### 413 Payload Too Large
 
 File exceeds size limit.
@@ -516,6 +558,22 @@ A second variant signals the analysis time limit:
 
 ---
 
+#### Idempotency Key Reused for a Different Document
+
+```json
+{
+  "error": "This Idempotency-Key was already used for a different url",
+  "code": "idempotency_key_fingerprint_mismatch",
+  "details": "Idempotency-Key values must be unique per logical request. Use a new key for a different document."
+}
+```
+
+**Cause:** The same `Idempotency-Key` was sent with a `url` different from the one it was first used with (see [Idempotent Retries](#idempotent-retries)).
+
+**Solution:** Generate a new key per document. Never reuse a key across two different documents — the server refuses the request rather than returning a stale verdict for the wrong file.
+
+---
+
 ### 429 Too Many Requests
 
 The server is processing the maximum number of concurrent PDF analyses and cannot accept another one right now.
@@ -547,7 +605,7 @@ The response includes a `Retry-After` header (in seconds) indicating how long to
 
 #### Retry Example
 
-Honour `Retry-After` when present, and fall back to exponential backoff (with a little jitter) otherwise. Retry only on `429` and `500` — a `4xx` such as `400` or `422` will not succeed on retry.
+Honour `Retry-After` when present, and fall back to exponential backoff (with a little jitter) otherwise. Retry on `429`, `500`, and `409` — a `409` means a request with the same `Idempotency-Key` is already in progress; wait and retry with the **same key** (see [409 Conflict](#409-conflict)). Other `4xx` errors such as `400` or `422` will not succeed on retry.
 
 ```javascript
 // Node.js / TypeScript

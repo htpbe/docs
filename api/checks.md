@@ -679,19 +679,18 @@ Authentication errors (same as other endpoints).
 
 ---
 
-### 402 Payment Required
-
-No active subscription found for this API key.
-
-**See:** [analyze.md](./analyze.md#402-payment-required) for details.
-
----
-
 ### 403 Forbidden
 
-Access forbidden due to account status (deactivated key).
+Returned when the API key exists but has been deactivated.
 
-**See:** [analyze.md](./analyze.md#403-forbidden) for details.
+```json
+{
+  "error": "This API key has been deactivated. Please contact support.",
+  "code": "inactive_client"
+}
+```
+
+**Note:** `inactive_client` is the only 403 a read endpoint returns. The `test_url_required` and `account_restricted` cases are raised only by `POST /analyze`.
 
 ---
 
