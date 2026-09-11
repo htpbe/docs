@@ -452,14 +452,14 @@ Access forbidden due to account status.
 
 ```json
 {
-  "error": "This account uses a disposable email address and cannot run checks. Contact support if this is a mistake.",
+  "error": "This account cannot run checks. Contact support if this is a mistake.",
   "code": "account_restricted"
 }
 ```
 
-**Cause:** The account is registered to a disposable / throwaway email domain. Live keys on such accounts are blocked per request.
+**Cause:** An account-level restriction applies. No restriction currently triggers this response, but the code is part of the contract and clients should keep handling it.
 
-**Solution:** Move the account to a permanent work address, or contact support if the domain was flagged in error.
+**Solution:** Contact support.
 
 ---
 
