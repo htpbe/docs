@@ -20,6 +20,8 @@ Authorization: Bearer YOUR_API_KEY
 
 **Important:** You can only retrieve analysis results that belong to your API client. Attempting to access another client's results will return a 404 error, even if the check ID exists. This ensures complete data privacy and isolation between API clients.
 
+A test API key (`htpbe_test_...`) can only resolve the predefined synthetic check ids (see below) — it never returns a real check, even one created by the same account with a live key.
+
 ---
 
 ## Request
@@ -34,7 +36,7 @@ Authorization: Bearer YOUR_API_KEY
 
 **Live key format:** UUID v4 — `xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx`
 
-**Test key format:** Deterministic UUID v4 — fixed all-zeros pattern, e.g. `00000000-0000-4000-8000-000000000001`
+**Test key format:** Deterministic UUID v4 — fixed all-zeros pattern, e.g. `00000000-0000-4000-8000-000000000001`. A test key can only resolve one of these synthetic ids — passing any other id, including a real check id owned by the same account, returns `404 not_found`.
 
 **Valid Examples:**
 
@@ -788,6 +790,7 @@ Check not found or access denied.
 1. Check ID doesn't exist in the database
 2. Check ID belongs to another API client (data isolation)
 3. Check ID is malformed but passed basic validation
+4. A test API key was used with a check id that isn't one of the predefined synthetic ids — test keys never resolve real checks, even ones created by the same account with a live key
 
 **Security Note:** For privacy, we intentionally don't distinguish between "doesn't exist" and "belongs to another client". This prevents enumeration attacks.
 

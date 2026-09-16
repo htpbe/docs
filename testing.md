@@ -85,7 +85,7 @@ Because the ID is deterministic, you can hardcode it in your tests without calli
 
 ### Full two-step flow works with test keys
 
-`GET /api/v1/result/{id}` works with synthetic IDs — **but only when called with a test key**. Passing a synthetic test ID with a live key returns 404. This lets you test the complete two-step flow:
+`GET /api/v1/result/{id}` works with synthetic IDs — **but only when called with a test key**. Passing a synthetic test ID with a live key returns 404, and a test key used with any id that isn't one of the synthetic ids — including a real check id created by the same account with a live key — also returns 404: test keys never resolve real checks. This lets you test the complete two-step flow:
 
 1. `POST /analyze` → `{ "id": "00000000-0000-4000-8000-000000000005" }`
 2. `GET /result/00000000-0000-4000-8000-000000000005` → full synthetic result
@@ -447,7 +447,7 @@ Some error codes and edge cases cannot be triggered by the normal test mock flow
 | Scenario                             | How to test                                                                                                                                                                    |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `402 payment_required`               | Use `https://api.htpbe.tech/v1/test/trigger-402.pdf` — a test key never debits credits, so this synthetic trigger is the only way to reach the `402` code path with a test key |
-| `403 inactive_client`                | Cannot be triggered with a test key. Test using a live key on a deactivated account (contact support)                                                                          |
+| `403 inactive_client`                | Not reachable through the test mocks — a test key receives it only when the account itself has been disabled. Test using a live key on a deactivated account (contact support) |
 | `outdated_warning` field             | Use `https://api.htpbe.tech/v1/test/outdated-version.pdf` — this mock returns `algorithm_version: "1.0.0"`, which triggers `outdated_warning` in the response                  |
 | `date_sequence_valid: false`         | Use `https://api.htpbe.tech/v1/test/date-sequence-invalid.pdf` — modification date is set before creation date                                                                 |
 | `metadata_completeness_score` ranges | Test mocks return a variety of scores (0–80). See the `metadata_completeness_score` column in the full response reference below for per-mock values                            |
@@ -607,6 +607,23 @@ Synthetic check IDs are only accessible with a test key. Calling `GET /api/v1/re
 ```
 
 **Fix:** Use your test key when retrieving synthetic test results. Keep test and live keys in separate environments.
+
+---
+
+### Passing a real check ID with a test key
+
+Test keys never resolve real checks. Calling `GET /api/v1/result/{id}` with a test key and a real check id — even one created by the same account with a live key — returns 404:
+
+```json
+{
+  "error": "Check not found or access denied",
+  "code": "not_found"
+}
+```
+
+The same applies to `GET /api/v1/checks`: a test key always returns `data: []` and `total: 0`, never your real check history.
+
+**Fix:** Use your live key to retrieve real checks and check history. Test keys are for exercising the integration flow only.
 
 ---
 
