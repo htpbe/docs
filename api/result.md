@@ -120,13 +120,15 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 
   // Primary Verdict
   status: "intact" | "modified" | "inconclusive";
-  status_reason?: "consumer_software_origin" | "online_editor_origin" | "scanned_document" | "unverifiable_metadata" | "filled_form_origin" | "fill_sign_origin";
+  status_reason?: "consumer_software_origin" | "online_editor_origin" | "scanned_document" | "unverifiable_metadata" | "filled_form_origin" | "fill_sign_origin" | "visible_signature_origin" | "analysis_incomplete";
 
   // PDF Metadata (Unix timestamps)
   creation_date: number | null;
   modification_date: number | null;
   creator: string | null;
   producer: string | null;
+  creator_truncated: boolean;
+  producer_truncated: boolean;
 
   // Critical Modification Detection
   modification_confidence: string | null;
@@ -136,8 +138,8 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
   metadata_completeness_score: number;
 
   // PDF Structure
-  xref_count: number;
-  has_incremental_updates: boolean;
+  xref_count: number | null;
+  has_incremental_updates: boolean | null;
   update_chain_length: number;
   pdf_version: string | null;
 
@@ -181,11 +183,11 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 
 - **Type:** `string`
 - **Always Present:** Yes
-- **Description:** The stored filename for this check. If `original_filename` was provided in the `POST /analyze` request body, that value is used. Otherwise it is extracted from the last segment of the `url` path.
+- **Description:** The stored filename for this check. If `original_filename` was provided in the `POST /analyze` request body, that value is used. Otherwise the last segment of the `url` path is used if it is a `.pdf` filename (percent-decoded); any other last segment — a share-link token, an ID, an empty path — is not stored, and `"document.pdf"` is used instead.
 - **Examples:**
   - `"contract.pdf"` (provided as `original_filename` in the analyze request, or extracted from `https://example.com/docs/contract.pdf`)
   - `"invoice-2024-01.pdf"`
-  - `"document.pdf"` (default set at analysis time when no filename is determinable from the URL)
+  - `"document.pdf"` (default set at analysis time when no `original_filename` was sent and the URL path does not end in a `.pdf` filename)
   - `""` (empty string for legacy records created before filename tracking)
 
 ##### `check_date`
@@ -212,25 +214,25 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 
 #### Algorithm Version Fields
 
-> **Note:** Version numbers reflect the algorithm in use at the time of analysis. The current version may differ.
+> **Note:** Examples on this page use `X.Y.Z` in place of a real version number. The current algorithm version is listed in the [changelog](https://htpbe.tech/changelog).
 
 ##### `algorithm_version`
 
 - **Type:** `string`
 - **Always Present:** Yes
 - **Description:** Version of the detection algorithm used when this check was performed. Defaults to `"1.0.0"` for records created before algorithm versioning was introduced.
-- **Format:** Semantic versioning (e.g., `"2.44.5"`)
+- **Format:** Semantic versioning (e.g., `"X.Y.Z"`)
 - **Usage:** Compare against the current version to determine if re-analysis is recommended
-- **Example:** `"2.44.5"`
+- **Example:** `"X.Y.Z"`
 
 ##### `current_algorithm_version`
 
 - **Type:** `string`
 - **Always Present:** Yes
 - **Description:** The current algorithm version running on the server
-- **Format:** Semantic versioning (e.g., `"2.44.5"`)
+- **Format:** Semantic versioning (e.g., `"X.Y.Z"`)
 - **Usage:** Compare `algorithm_version` against `current_algorithm_version` to determine if the check is outdated. If `algorithm_version !== current_algorithm_version`, the check was performed with an older algorithm and re-analysis is recommended.
-- **Example:** `"2.44.5"`
+- **Example:** `"X.Y.Z"`
 
 ##### `outdated_warning`
 
@@ -238,7 +240,7 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 - **Present When:** `algorithm_version` is older than `current_algorithm_version` (semver comparison — a future version would not trigger this warning even if the values differ)
 - **Absent When:** `algorithm_version` is current
 - **Description:** Human-readable explanation of what changed in the newer algorithm version and why re-analysis is recommended
-- **Example:** `"Our detection software has been updated since this file was analyzed. The results shown below may no longer be accurate. We recommend re-analyzing this file for more accurate results."`
+- **Example:** `"Our detection software has been updated since this file was analyzed. The results shown below may no longer be accurate. We recommend re-analyzing this file for more accurate results. Running the check again starts a new analysis and may use another credit or quota unit."`
 
 ---
 
@@ -250,25 +252,27 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 - **Always Present:** Yes
 - **Description:** **PRIMARY VERDICT.** Priority: `modified > inconclusive > intact`
   - `"modified"` — forensic evidence of post-creation modification detected; takes priority over origin type — a modified Word or Excel document is still `modified`
-  - `"inconclusive"` — consumer software, online editor, scanned, unverifiable (re-rendered or image-only), filled-form, or Fill & Sign origin with no modification detected; integrity check does not apply to documents anyone can create, reprocess, fill in, or scan from scratch. The specific cause is in `status_reason`
+  - `"inconclusive"` — no modification was established, and the check cannot confirm the document is unchanged. The cause is one of four kinds: the document belongs to a class anyone can create, reprocess, fill in, or scan from scratch, so an integrity check does not apply to it (`consumer_software_origin`, `online_editor_origin`, `scanned_document`, `filled_form_origin`, `fill_sign_origin`); the document's history after creation could not be established (`unverifiable_metadata`); the document carries a visible signature that the check cannot confirm as unchanged (`visible_signature_origin`); or the check could not be completed in full (`analysis_incomplete`). The specific cause is in `status_reason`
   - `"intact"` — no structural evidence of modification, and the document did not originate from consumer software, an online editor, or a scan
 - **Note:** `status_reason` only appears when `status === "inconclusive"`
 
 ##### `status_reason`
 
-- **Type:** `"consumer_software_origin" | "online_editor_origin" | "scanned_document" | "unverifiable_metadata" | "filled_form_origin" | "fill_sign_origin"` | absent
+- **Type:** `"consumer_software_origin" | "online_editor_origin" | "scanned_document" | "unverifiable_metadata" | "filled_form_origin" | "fill_sign_origin" | "visible_signature_origin" | "analysis_incomplete"` | absent
 - **Always Present:** No — only present when `status === "inconclusive"`
 - **Description:** Explains why the result is inconclusive.
 - **Values:**
   - `"consumer_software_origin"` — the PDF was created by consumer software (Microsoft Word, LibreOffice, Google Docs, etc.) or a freely available HTML-to-PDF renderer. These tools let anyone create a document from scratch, so there is no meaningful "original" to compare against. For a file that _claims_ institutional origin (a payslip, an invoice, a bank statement), this origin is itself a strong signal to route for review — a real payroll or banking system does not distribute documents this way. **If the document will support a financial or compliance decision, verify its content directly with the issuing organisation.**
   - `"online_editor_origin"` — the PDF was processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.). These services strip original metadata, making provenance verification impossible.
   - `"scanned_document"` — the PDF is a pure raster scan (no fonts, no text layer, at least one image per page). Anyone can print and scan a document, so its content cannot be verified through metadata analysis.
-  - `"unverifiable_metadata"` — the PDF was rebuilt by a render engine (e.g. a browser print backend) that flattens away the structural history an integrity check depends on. The original provenance can no longer be established.
+  - `"unverifiable_metadata"` — the document's history after creation could not be established, so the check cannot confirm that it is unchanged. That is not a finding that the document was edited, and not a statement that it is clean. **If the document will support a financial or compliance decision, confirm its content directly with the issuing organisation.**
   - `"filled_form_origin"` — the PDF is an interactive form (AcroForm) with at least one filled field. A form can be filled or re-filled any number of times, so a structural check cannot certify what it currently shows.
   - `"fill_sign_origin"` — the PDF carries an Adobe Fill & Sign overlay, which lets anyone add text and marks over a page. A structural check cannot separate an original fill from a later edit.
+  - `"visible_signature_origin"` — the document carries a visible signature that the check cannot confirm as unchanged, so the result is inconclusive rather than intact. Nothing here is a statement about the signature's validity — this check never tests the certificate, the certificate chain, the signer's identity, or whether the signed digest matches. Structural consistency is not authenticity.
+  - `"analysis_incomplete"` — part of the analysis did not finish, so the document was not fully examined, and no modification was established in the part that did. `modification_markers[]` is empty, and that emptiness is not evidence the document is clean. (If a modification was established despite the incomplete analysis, the result is `modified` with its markers instead, and carries no `status_reason`.) This describes the check, not the document. It uses a credit or quota like any other delivered result. (An analysis stopped by a fault on our side returns no result at all — see [Analysis Interrupted](./analyze.md#analysis-interrupted).) Reading this result again, or replaying the original request with the same `Idempotency-Key`, costs nothing and returns this same result. Submitting the file again (with no key or a new one) is a new analysis that may use another credit or quota — see [Quota & Credits](./analyze.md#quota--credits). Submit it again at most once; if that also returns `analysis_incomplete`, treat the document as unverified rather than clean.
 - **Usage:** Always check `status_reason` when `status === "inconclusive"` — it tells you _why_ the result is inconclusive, not just that it is.
 
-Handle every branch — an `inconclusive` verdict is not a failure and not a pass. It means the integrity check does not apply, so route the document by _why_ rather than treating it as clean:
+Handle every branch — an `inconclusive` verdict is not a failure and not a pass. It means no modification was established and the check cannot confirm the document is unchanged, so route the document by _why_ rather than treating it as clean:
 
 ```typescript
 function handleResult(result) {
@@ -282,14 +286,14 @@ function handleResult(result) {
       return 'accept';
 
     case 'inconclusive':
-      // Integrity check does not apply. Branch on status_reason to decide handling.
+      // Not a pass — branch on status_reason to decide handling.
       switch (result.status_reason) {
         case 'scanned_document':
         // Pure raster scan — no text layer, provenance unverifiable.
         case 'online_editor_origin':
         // Processed through an online editor — original metadata stripped.
         case 'unverifiable_metadata':
-        // Re-rendered or image-only — structural history flattened away.
+        // Post-creation history could not be established — cannot certify unchanged.
         case 'filled_form_origin':
         // Interactive form with filled fields — content can be re-filled at any time.
         case 'fill_sign_origin':
@@ -300,6 +304,17 @@ function handleResult(result) {
           // statement), this is itself a red flag — verify the content directly with
           // the issuing organisation before relying on it.
           return 'verify-with-issuer';
+        case 'visible_signature_origin':
+          // Signed, with a drawn signature appearance. Structural consistency is not
+          // authenticity — the signature itself was not validated.
+          return 'verify-with-issuer';
+        case 'analysis_incomplete':
+          // The check did not finish — this says nothing about the document.
+          // Submitting it again (no Idempotency-Key, or a new one) is a new analysis
+          // and may use another credit or quota; reusing the original key only returns this
+          // same result. Submit again at most once — if the new result is also
+          // analysis_incomplete, treat the document as unverified.
+          return 'resubmit';
         default:
           return 'verify-with-issuer';
       }
@@ -328,7 +343,7 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 - **Can Be Null:** Yes
 - **Description:** Last modification timestamp from embedded metadata
 - **Null When:** PDF does not contain modification date
-- **Critical:** If different from `creation_date`, indicates modification
+- **Note:** Read from embedded metadata, which any software can write. Do not derive a verdict by comparing it with `creation_date` – date findings are reported in `status` and `modification_markers`.
 - **Example:** `1707840000` = February 13, 2024 12:00:00 UTC
 
 ##### `creator`
@@ -338,6 +353,7 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 - **Description:** Application that created the original document
 - **Example:** `"Microsoft Word for Microsoft 365"`
 - **Common Values:** `"Microsoft Word for Microsoft 365"`, `"Adobe InDesign CC"`, `"LibreOffice Writer"`, `"Google Docs"`
+- **May be a prefix:** see `creator_truncated`.
 
 ##### `producer`
 
@@ -346,6 +362,21 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 - **Description:** Software that generated the final PDF
 - **Example:** `"Adobe PDF Library 15.0"`
 - **Common Values:** `"Adobe PDF Library 15.0"`, `"PDFKit"`, `"Microsoft: Print To PDF"`, `"iText 7.0.0"`
+- **May be a prefix:** see `producer_truncated`.
+
+##### `creator_truncated`
+
+- **Type:** `boolean`
+- **Can Be Null:** No (always present)
+- **Description:** `true` when `creator` is only the beginning of a longer value, returned as a bare prefix with no ellipsis. `false` means the value was not shortened; results stored before this field existed were never shortened and can be longer than current ones.
+- **Note:** Only the stored and returned copy is shortened, and detection never uses it. Never display or compare a truncated value as if it were the complete field.
+
+##### `producer_truncated`
+
+- **Type:** `boolean`
+- **Can Be Null:** No (always present)
+- **Description:** `true` when `producer` is only the beginning of a longer value, returned as a bare prefix with no ellipsis. `false` means the value was not shortened; results stored before this field existed were never shortened and can be longer than current ones.
+- **Note:** Only the stored and returned copy is shortened, and detection never uses it. Never display or compare a truncated value as if it were the complete field.
 
 ---
 
@@ -357,9 +388,9 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 - **Can Be Null:** Yes
 - **Description:** How certain the algorithm is about the modification verdict. Use it to decide _how_ to route the case for review — never as a trigger for an automatic adverse decision against a person (see [`usage_caution`](#usage_caution)).
 - **Possible Values:**
-  - `"certain"` — conclusive structural or cryptographic evidence; the finding cannot be a false positive (date mismatch, post-signature modification, signature removal). **Treat the document as modified and route it to human review or request a fresh copy directly from the issuer** — do not auto-reject the person on this alone.
-  - `"high"` — strong forensic evidence; **flag for manual review** — highly reliable but rare false positives are possible in unusual legitimate workflows (e.g. linearization, batch processing pipelines)
-  - `"none"` — no modification detected; the document can proceed, subject to your own downstream checks
+  - `"certain"` – the strongest level of evidence the analysis reports. **Treat the document as modified and route it to human review or request a fresh copy directly from the issuer** – do not auto-reject the person on this alone.
+  - `"high"` – strong forensic evidence; **flag for manual review** – reliable, but unusual legitimate workflows can occasionally produce it.
+  - `"none"` – no modification marker fired; route according to `status` (`intact` or `inconclusive`) and `usage_caution.recommended_action`.
 - **Relationship to `status`:** `certain` and `high` always correspond to `status: "modified"`. `none` corresponds to `status: "intact"` or `"inconclusive"` depending on origin.
 - **Null When:** Legacy records before this field was added
 
@@ -371,65 +402,55 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 
 - **Type:** `boolean`
 - **Always Present:** Yes
-- **Description:** Whether creation and modification dates are in chronologically valid sequence
-- **Valid Sequence:** `creation_date` ≤ `modification_date`
+- **Description:** Whether a contradiction was found among the document’s embedded dates
 - **Possible Values:**
-  - `true` - Dates are valid (creation before or equal to modification)
-  - `false` - **Suspicious** - Modification date is before creation date (impossible in normal workflow)
-- **Red Flag:** `false` strongly suggests date tampering
+  - `true` – no date contradiction found. This is not evidence that the document is unmodified.
+  - `false` – the embedded dates contain a contradiction.
+- **Verdict:** Whether this contributed to the verdict is reported in `status` and `modification_markers`
 
 ##### `metadata_completeness_score`
 
 - **Type:** `number` (integer)
 - **Always Present:** Yes
 - **Range:** `0` to `100`
-- **Description:** How complete the PDF metadata is (percentage of fields present)
-- **Calculation:** Based on presence of:
-  - Creation date
-  - Modification date
-  - Creator
-  - Producer
-  - Title, Subject, Author (standard metadata)
-- **Interpretation:**
-  - `90-100` - Excellent metadata, most fields present
-  - `70-89` - Good metadata coverage
-  - `50-69` - Moderate metadata
-  - `30-49` - Limited metadata
-  - `0-29` - Very sparse metadata (may hinder analysis)
-- **Impact:** Higher scores enable more confident modification detection
+- **Description:** How complete the document’s descriptive metadata is. Descriptive only – neither a low nor a high score is by itself evidence for or against modification. Use `status` and `modification_markers` for the verdict.
 
 ---
 
 #### PDF Structure Fields
 
+When part of the analysis did not finish, or for legacy records, the counters and flags it would have filled are returned as `0`, `false` or an empty string – placeholders, not measurements. The exceptions are `xref_count` and `has_incremental_updates`, which are `null` when the number of revisions could not be established, or was not recorded for this check (older records).
+
 ##### `xref_count`
 
-- **Type:** `number` (integer)
+- **Type:** `number | null` (integer)
 - **Always Present:** Yes
-- **Description:** Number of cross-reference (xref) tables in the PDF
-- **Interpretation:** `1` = original document, `2+` = document has been modified and saved multiple times
+- **Description:** Number of cross-reference sections in the file
+- **Null:** The number of revisions in the file could not be established, or was not recorded for this check (older records). `null` is not a count of zero or one.
+- **Note:** A structural count reported for transparency. Its value alone does not determine the verdict – see `status` and `modification_markers`.
 
 ##### `has_incremental_updates`
 
-- **Type:** `boolean`
+- **Type:** `boolean | null`
 - **Always Present:** Yes
-- **Description:** Whether PDF has incremental update sections (been saved multiple times after initial creation)
-- **Values:** `true` = PDF has been edited and saved incrementally, `false` = PDF was generated in one operation
+- **Description:** Whether the file contains incremental update sections
+- **Null:** The number of revisions in the file could not be established, or was not recorded for this check (older records). `null` is not `false`.
+- **Note:** Many legitimate workflows produce these, and their absence is not evidence that the document is unmodified. See `status` and `modification_markers` for the verdict.
 
 ##### `update_chain_length`
 
 - **Type:** `number` (integer)
 - **Always Present:** Yes
-- **Description:** Number of update sections in PDF structure (how many times the PDF was saved)
-- **Interpretation:** `1` = original, `2-5` = light editing, `6-10` = moderate editing, `11+` = heavy editing
+- **Description:** Length of the file’s update chain
+- **Note:** Reported for transparency; the value alone does not determine the verdict – see `status` and `modification_markers`.
 
 ##### `pdf_version`
 
 - **Type:** `string | null`
 - **Can Be Null:** Yes
-- **Description:** PDF specification version
-- **Examples:** `"1.7"`, `"1.4"`, `"2.0"`, `null`
-- **Common Versions:** `"1.7"` (most common, Acrobat 8.x+), `"1.4"` (Acrobat 5.x), `"2.0"` (modern ISO standard)
+- **Description:** PDF version declared in the file header
+- **Examples:** `"1.7"`, `"1.4"`, `"2.0"`
+- **Special Values:** `"unknown"` when the header declares no version; `""` when the file structure could not be read; `null` for legacy records
 
 ---
 
@@ -439,8 +460,8 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 
 - **Type:** `boolean`
 - **Always Present:** Yes
-- **Description:** Whether PDF currently contains digital signatures
-- **Values:** `true` = digitally signed, `false` = not signed
+- **Description:** A signature dictionary is present; validity is not checked. This field is an observation about the file's structure and nothing more — it does not mean the signature is valid, that the certificate is trusted, that the signer is who the document says, or that the content is unchanged. No verdict is softened on the strength of it. Do not present it to an end user as "signed and verified".
+- **Values:** `true` = a signature dictionary is present, `false` = no signature dictionary was found
 - **Note:** Signature validity is NOT checked (only presence)
 
 ##### `signature_count`
@@ -455,14 +476,14 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 - **Type:** `boolean`
 - **Always Present:** Yes
 - **Description:** Whether a digital signature was removed from the document
-- **Critical:** If `true`, this is strong evidence of tampering
+- **Note:** Signature findings that contribute to the verdict are reported in `modification_markers` (e.g. `HTPBE_SIGNATURE_REMOVED`).
 
 ##### `modifications_after_signature`
 
 - **Type:** `boolean`
 - **Always Present:** Yes
 - **Description:** Whether PDF was modified after being digitally signed
-- **Critical:** If `true`, the digital signature is likely invalidated
+- **Note:** Signature findings that contribute to the verdict are reported in `modification_markers` (e.g. `HTPBE_POST_SIGNATURE_EDIT`). Signature validity itself is not checked.
 
 ---
 
@@ -472,7 +493,7 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 
 - **Type:** `number` (integer)
 - **Always Present:** Yes
-- **Range:** `1` and higher
+- **Range:** `0` and higher (`0` when the value could not be measured – a legacy record or an incomplete analysis)
 - **Description:** Total number of pages in the PDF document
 - **Example:** `12` = 12-page document
 - **Usage:** Useful for estimating document size and complexity
@@ -485,13 +506,7 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 - **Description:** Number of PDF objects in the internal structure
 - **What It Means:**
   - PDF objects include: pages, fonts, images, annotations, forms, etc.
-  - Higher object count generally means more complex document
-  - Useful for detecting unusual structural complexity
-- **Typical Ranges:**
-  - `50-200` - Simple text document
-  - `200-500` - Document with images
-  - `500-1000` - Complex document with forms/annotations
-  - `1000+` - Very complex document or potential obfuscation
+  - A measure of document complexity; not a verdict input you should branch on
 
 ##### `has_javascript`
 
@@ -565,13 +580,15 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "contract.pdf",
   "check_date": 1736542583,
   "file_size": 245632,
-  "algorithm_version": "2.44.5",
-  "current_algorithm_version": "2.44.5",
+  "algorithm_version": "X.Y.Z",
+  "current_algorithm_version": "X.Y.Z",
   "status": "modified",
   "creation_date": 1704110400,
   "modification_date": 1707840000,
   "creator": "Adobe Acrobat Pro DC",
   "producer": "Adobe PDF Library 15.0",
+  "creator_truncated": false,
+  "producer_truncated": false,
   "modification_confidence": "certain",
   "date_sequence_valid": true,
   "metadata_completeness_score": 90,
@@ -604,14 +621,16 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "inconclusive.pdf",
   "check_date": null,
   "file_size": 204800,
-  "algorithm_version": "2.44.5",
-  "current_algorithm_version": "2.44.5",
+  "algorithm_version": "X.Y.Z",
+  "current_algorithm_version": "X.Y.Z",
   "status": "inconclusive",
   "status_reason": "consumer_software_origin",
   "creation_date": 1709283600,
   "modification_date": 1709283600,
   "creator": "Microsoft Excel 2019",
   "producer": "Microsoft: Print To PDF",
+  "creator_truncated": false,
+  "producer_truncated": false,
   "modification_confidence": "none",
   "date_sequence_valid": true,
   "metadata_completeness_score": 65,
@@ -644,14 +663,16 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "inconclusive-online-editor.pdf",
   "check_date": null,
   "file_size": 312000,
-  "algorithm_version": "2.44.5",
-  "current_algorithm_version": "2.44.5",
+  "algorithm_version": "X.Y.Z",
+  "current_algorithm_version": "X.Y.Z",
   "status": "inconclusive",
   "status_reason": "online_editor_origin",
   "creation_date": null,
   "modification_date": null,
   "creator": null,
   "producer": "iLovePDF",
+  "creator_truncated": false,
+  "producer_truncated": false,
   "modification_confidence": "none",
   "date_sequence_valid": true,
   "metadata_completeness_score": 15,
@@ -684,14 +705,16 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
   "filename": "scanned-document.pdf",
   "check_date": null,
   "file_size": 890000,
-  "algorithm_version": "2.44.5",
-  "current_algorithm_version": "2.44.5",
+  "algorithm_version": "X.Y.Z",
+  "current_algorithm_version": "X.Y.Z",
   "status": "inconclusive",
   "status_reason": "scanned_document",
   "creation_date": null,
   "modification_date": null,
   "creator": null,
   "producer": null,
+  "creator_truncated": false,
+  "producer_truncated": false,
   "modification_confidence": "none",
   "date_sequence_valid": true,
   "metadata_completeness_score": 0,
@@ -809,16 +832,19 @@ Server error during retrieval.
 ```json
 {
   "error": "Failed to fetch result",
-  "code": "internal_error"
+  "code": "internal_error",
+  "request_id": "3f2a9c1e-5b7d-4e8a-9c0f-1d2e3b4a5c6d"
 }
 ```
+
+`request_id` is the id of this request, also returned in the `x-request-id` header.
 
 **Cause:** Unexpected database or server error.
 
 **Solution:**
 
 - Retry the request
-- If persists, contact support with the check ID
+- If persists, contact support with the check ID and the `request_id`
 
 ---
 

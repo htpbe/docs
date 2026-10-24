@@ -19,7 +19,7 @@ HTPBE analyzes a PDF file and returns one of three verdicts:
 
 - **`intact`** — no structural evidence of modification
 - **`modified`** — forensic evidence of post-creation modification found
-- **`inconclusive`** — the integrity check does not apply, because the document is one that anyone can create, reprocess, fill in, or scan from scratch. This covers PDFs created with consumer software (Microsoft Word, LibreOffice, Google Docs, etc.), processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.), a pure raster scan, a re-rendered or image-only file whose structural provenance cannot be established, a filled-in interactive form, or a Fill & Sign annotation pass. The specific reason is returned in `status_reason` (see [`GET /result/{id}`](api/result.md))
+- **`inconclusive`** — no modification was established, and the check cannot confirm the document is unchanged. Four kinds of cause sit under it. The document belongs to a class anyone can create, reprocess, fill in, or scan from scratch, so the integrity check does not apply to it — created with consumer software (Microsoft Word, LibreOffice, Google Docs, etc.), processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.), a pure raster scan, a filled-in interactive form, or a Fill & Sign annotation pass. Or the document's history after creation could not be established (`unverifiable_metadata`). Or the document carries a visible signature that the check cannot confirm as unchanged (`visible_signature_origin`). Or the check could not be completed in full (`analysis_incomplete`). The specific reason is returned in `status_reason` (see [`GET /result/{id}`](api/result.md))
 
 **What "No Traces Found" actually means:** The algorithm found no forensic evidence of modification — no structural artifacts, no metadata inconsistencies, no editing tool signatures. This is a statement about what was detected, not a guarantee of authenticity. A document fabricated from scratch and exported cleanly may also show no traces, because it was never modified after creation — only created with false content. Absence of evidence is not evidence of absence.
 
@@ -56,6 +56,8 @@ Get your API key at [htpbe.tech/api](https://htpbe.tech/api). All plans include 
 | `POST` | `/analyze`     | Submit a PDF URL for analysis |
 | `GET`  | `/result/{id}` | Retrieve a past result by ID  |
 | `GET`  | `/checks`      | Paginated list of all checks  |
+
+Integrating against an earlier version? See [Migrating to 2.47.0](api/migration.md) for the changes to responses and error codes.
 
 ### Modification markers
 

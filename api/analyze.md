@@ -24,6 +24,14 @@ Each call draws from a single pool shared by API calls and web uploads. A subscr
 
 When a subscriber reaches their quota with no credit pack left — or a key has no credits and no active subscription — the call returns `402 PAYMENT_REQUIRED`. Add a one-time credit pack or upgrade your plan to continue. Continued checking past the monthly quota ("overage") is not enabled by default; it is available only by individual agreement.
 
+Every check that returns a result uses one credit or quota unit — including an `inconclusive` result with `status_reason: "analysis_incomplete"` (see [Analysis Interrupted](#analysis-interrupted)). A request that ends in an error and returns no result uses nothing. That includes an analysis stopped by a fault on our side: it returns the [Analysis Interrupted](#analysis-interrupted) error, never a partial result.
+
+What uses a credit and what does not:
+
+- **Reading a result again** with [`GET /result/{id}`](./result.md) never uses a credit, however often you read it.
+- **Replaying a request** with its original `Idempotency-Key` and the same `url` returns the original `id` without analysing the file again and without using another credit (see [Idempotent Retries](#idempotent-retries)). It returns the same result, so it is not a way to have a file checked again.
+- **Submitting the file again** — with no `Idempotency-Key` or with a new one — is a new analysis. It may use another credit or quota unit under the same rules as the first, including when the earlier result was `analysis_incomplete`.
+
 ---
 
 ## Idempotent Retries
@@ -32,12 +40,14 @@ If a request times out, or your connection drops after you sent it, you cannot t
 
 Send an `Idempotency-Key` header (any string you generate, up to 255 characters — a UUID is a good choice) with a request you might need to retry. Reuse the **exact same value** when you retry that same logical request:
 
-- If the original request already completed successfully, the retry returns `201` with the **same** check `id` — no credit is spent again, and the document is not re-analyzed.
+- If the original request already completed successfully, the retry returns `201` with the **same** check `id` — no credit is spent again, and the document is not re-analyzed. This includes a result that came back with `status_reason: "analysis_incomplete"`: the replay returns that same result. Sending the file with a **new** key is a new analysis, not a retry, and may use another credit or quota (see [Quota & Credits](#quota--credits)).
 - If the original request is still being processed, the retry returns `409` with error code `idempotency_key_in_progress`. Wait and retry with the **same** key — changing the key would start a second, independently-charged request.
 - If the original request failed (and its credit hold was released), the retry proceeds as a normal new request.
 - If the same key is sent again with a **different** `url`, the request is rejected with `422` and error code `idempotency_key_fingerprint_mismatch` — a key identifies one logical request for one document, never a pool of documents. Generate a new key for a new document.
 
 The key is scoped to your account and request source (a live API key and a web-app session for the same account are separate scopes) — a different account, or a different key on the same account made through a different source, can reuse the same string without colliding with yours. Two live API keys on the _same_ account share this scope. Omitting the header is fully supported: your request is processed exactly as it is today, with no idempotency guarantee.
+
+Test keys (`htpbe_test_...`) ignore the header: test requests spend no credit and always return the same synthetic `id` for a given test URL, so none of the outcomes above (`409`, `422 idempotency_key_fingerprint_mismatch`) can occur with a test key.
 
 ```bash
 curl -X POST https://api.htpbe.tech/v1/analyze \
@@ -88,6 +98,7 @@ curl -X POST https://api.htpbe.tech/v1/analyze \
 - `https://example.com/file.docx` (not a PDF)
 - `ftp://example.com/file.pdf` (FTP not supported)
 - `file:///local/path/document.pdf` (local file paths not supported)
+- `https://user:password@example.com/file.pdf` (credentials in the URL are not supported)
 
 ### Example Request
 
@@ -215,15 +226,15 @@ The verdict is set to `"modified"` when one or more forensic markers fire. Marke
 
 **What we detect:**
 
-- Structural modifications (incremental updates, xref table additions)
-- Metadata date discrepancies
-- Digital signature removal or post-sign modifications
-- Suspicious tool patterns
+- Structural evidence of edits made after the document was created
+- Contradictions in document metadata
+- Digital signature removal or edits made after signing
+- Traces left by editing software
 
 **What we don't detect:**
 
 - Document fabrication (entire content created in Word/Excel and exported to PDF)
-- Visual/content differences without structural changes
+- Content changes that leave no structural trace in the file
 - Password-protected content
 - Cryptographic signature validity
 
@@ -291,10 +302,26 @@ Returned when the request is malformed or contains invalid parameters.
 - `not-a-url`
 - `example.com/file.pdf` (missing protocol)
 - `file:///local/path.pdf` (local path)
+- `https://user:password@example.com/file.pdf` (embedded credentials — returned with `"details": "URLs with embedded credentials are not supported."`)
 
 **Note:** `ftp://` URLs are rejected with this error — they fail the HTTP/HTTPS protocol check before any download is attempted.
 
 **Solution:** Use a complete HTTP or HTTPS URL like `https://example.com/file.pdf`
+
+---
+
+#### Private or Reserved Network
+
+```json
+{
+  "error": "URL points to a private or reserved network",
+  "code": "invalid_url_format"
+}
+```
+
+**Cause:** The URL's host is, or resolves to, an address that is not publicly routable: loopback, private (RFC 1918), link-local and cloud metadata, carrier-grade NAT, multicast, documentation or other reserved ranges, in IPv4 or IPv6 form (including IPv4 addresses embedded in IPv6). The check applies to IP literals and to every address a hostname resolves to.
+
+**Solution:** Host the file on a publicly reachable URL.
 
 ---
 
@@ -304,15 +331,27 @@ Returned when the request is malformed or contains invalid parameters.
 {
   "error": "Failed to download file from URL",
   "code": "download_failed",
-  "details": "Network error" // or specific error message
+  "details": "Network error"
 }
 ```
+
+`details` is one of a fixed set of values. It never contains text from the remote server's response or from the underlying network error:
+
+| `details`                                   | Meaning                                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HTTP <status>: <reason>`                   | The URL answered with a non-2xx status, e.g. `HTTP 404: Not Found`. The reason is the standard phrase for that status code, not the text the server sent. |
+| `HTTP <status>`                             | A non-2xx status with no standard reason phrase.                                                                                                          |
+| `HTTP <status>: redirects are not followed` | The URL answered with a 3xx redirect. Redirects are never followed — submit the final URL.                                                                |
+| `Download timed out`                        | Downloading the file took longer than 30 seconds.                                                                                                         |
+| `Network error`                             | The host could not be reached or the connection failed during the download.                                                                               |
+| `Empty response body`                       | The URL answered 2xx with no content.                                                                                                                     |
 
 **Common Causes:**
 
 - URL returns 404 Not Found
 - URL returns 403 Forbidden
 - URL requires authentication
+- URL redirects to another location
 - Network timeout (30 second limit)
 - DNS resolution failure
 - Server is unreachable
@@ -369,7 +408,7 @@ Authentication failed.
 }
 ```
 
-**Cause:** Live key (`htpbe_live_*`) is missing, malformed, or not recognised. A key that exists but has been deactivated returns `403` (`inactive_client`) instead.
+**Cause:** Live key (`htpbe_live_*`) is missing, malformed, or not recognised. A key that exists but has been deactivated, or whose account has been disabled, returns `403` (`inactive_client`) instead.
 
 **Solution:**
 
@@ -430,7 +469,7 @@ Access forbidden due to account status.
 }
 ```
 
-**Cause:** Your API client account has been disabled (usually due to payment issues or terms violation).
+**Cause:** The live key has been deactivated, or the account that owns the key (live or test) has been disabled.
 
 **Solution:** Contact support to reactivate your account.
 
@@ -475,7 +514,9 @@ Access forbidden due to account status.
 
 **Cause:** Another request using the same `Idempotency-Key` (see [Idempotent Retries](#idempotent-retries)) is still being processed for your account.
 
-**Solution:** Wait briefly and retry with the **same** `Idempotency-Key`. Do not switch to a new key just to get past this error — that starts an independently-charged second request.
+The response includes a `Retry-After` header (in seconds, currently `2`).
+
+**Solution:** Wait for the `Retry-After` interval and retry with the **same** `Idempotency-Key`. Do not switch to a new key just to get past this error — that starts an independently-charged second request.
 
 ---
 
@@ -512,7 +553,19 @@ Request is valid but the content cannot be processed.
 {
   "error": "Invalid PDF file",
   "code": "invalid_pdf",
-  "details": "PDF header not found or file is corrupted"
+  "details": "The file could not be parsed as a PDF. It may be corrupt, truncated or not a PDF."
+}
+```
+
+`details` is a fixed string. It does not carry parser output, so it does not tell you where in the file parsing stopped.
+
+An encrypted file returns its own variant:
+
+```json
+{
+  "error": "PDF is encrypted and cannot be analyzed",
+  "code": "invalid_pdf",
+  "details": "Encrypted PDFs cannot be analyzed. Please provide an unencrypted document."
 }
 ```
 
@@ -532,6 +585,22 @@ Request is valid but the content cannot be processed.
 
 ---
 
+#### Unreadable Document Structure
+
+```json
+{
+  "error": "PDF structure could not be read",
+  "code": "invalid_pdf",
+  "details": "The document structure could not be read. The file may be corrupt or truncated."
+}
+```
+
+Returned when the file parses far enough to be accepted as a PDF but its internal structure cannot be read. There is nothing in such a document to analyse, so no check is stored and no credit is consumed.
+
+Same code (`invalid_pdf`) and same status as the other cases above, so no separate handling is needed. Note that this condition previously surfaced as a `500`; it is a `4xx` because the file, not the server, is at fault — do not retry it.
+
+---
+
 #### Analysis Interrupted
 
 ```json
@@ -542,19 +611,25 @@ Request is valid but the content cannot be processed.
 }
 ```
 
-Returned when the analysis worker is killed by the runtime — typically because the PDF is structurally pathological (e.g. enormous object graph) and would otherwise exhaust memory. The error code is the same as for malformed PDFs (`invalid_pdf`), so you do not need to handle it separately.
+Returned when the analysis worker is killed by the runtime — typically because the PDF is structurally pathological and would otherwise exhaust memory — or when a part of the analysis that every result depends on fails on our side. No check is stored, no `id` is returned and no credit or quota is used. The error code is the same as for malformed PDFs (`invalid_pdf`), so you do not need to handle it separately.
 
-A second variant signals the analysis time limit:
+**An `analysis_incomplete` result is not an error.** It arrives as a successful `201` with a check `id`; the stored result you read with [`GET /result/{id}`](./result.md) has `status: "inconclusive"`, `status_reason: "analysis_incomplete"` (see [result.md](./result.md#status_reason)) and an empty `modification_markers[]`. It uses a credit or quota like any other delivered result. Treat that result as "not fully checked", not as clean. Reading it again with `GET /result/{id}`, or replaying the request with the same `Idempotency-Key`, costs nothing but returns this same result. Submitting the file again (with no key or a new one) runs a new analysis and may use another credit or quota — see [Quota & Credits](#quota--credits). If you do submit it again and it comes back the same way, do not keep resubmitting: treat the document as unverified and ask the issuer for a fresh copy. If a modification was established even though the analysis did not finish, the result is an ordinary `modified` one — markers included, no `status_reason`. If a fault on our side interrupts the analysis, there is no result at all, whatever it had found so far: the response is the Analysis Interrupted `422` below and nothing is stored or charged. The `invalid_pdf` responses documented here remain reserved for a file that cannot be analysed at all: malformed, encrypted or interrupted.
+
+---
+
+#### Analysis Timeout
 
 ```json
 {
-  "error": "PDF could not be analyzed",
-  "code": "invalid_pdf",
-  "details": "Analysis exceeded the time limit. The file may be too complex."
+  "error": "Analysis did not finish in time",
+  "code": "analysis_timeout",
+  "details": "The analysis ran out of time, so nothing was stored or charged. The server may be busy: try again in a minute."
 }
 ```
 
-**Solution:** Retrying the same file is not expected to help. If you believe the file is valid, contact support with the URL.
+Returned when the analysis does not finish within its time limit. That says nothing about whether the file is valid: under load a request can run out of time while it waits for heavy work of an earlier request to finish, and a very large document can use the whole limit on its own. As with every `422` here, no check is stored, no `id` is returned and no credit or quota is used.
+
+**Solution:** Unlike the other `422` codes, this one can succeed on retry. Wait a minute and retry once or twice with backoff — with the same `Idempotency-Key` if you sent one; a key whose attempt ended in this error starts a new attempt and spends nothing twice. If the same file keeps returning `analysis_timeout` when the server is otherwise idle, it is too heavy to analyse within the limit; contact support with the URL.
 
 ---
 
@@ -576,7 +651,7 @@ A second variant signals the analysis time limit:
 
 ### 429 Too Many Requests
 
-The server is processing the maximum number of concurrent PDF analyses and cannot accept another one right now.
+The request could not be admitted for analysis right now. Analyses run a limited number at a time; when every slot is busy, a request waits in a queue that all accounts share. The request is refused with `429` when that queue is full, when your account already holds its share of the queue, or when the wait runs out.
 
 #### Server At Capacity
 
@@ -592,7 +667,8 @@ The response includes a `Retry-After` header (in seconds) indicating how long to
 
 **Common Causes:**
 
-- A burst of parallel requests against the same API instance
+- A burst of parallel requests from your account — waiting requests are counted per account, across all of its API keys, so spreading a burst over several keys does not raise your share
+- Many requests from other accounts at the same time
 - A long-running analysis on a particularly complex PDF holding a slot
 
 **Solution:**
@@ -601,11 +677,11 @@ The response includes a `Retry-After` header (in seconds) indicating how long to
 - Use exponential backoff if you receive multiple 429s in a row
 - If you need higher sustained throughput, contact support — Enterprise plans can be deployed with elevated concurrency limits
 
-**Note:** This is server-wide capacity, not per-API-key rate limiting. The same retry strategy applies for both live and test keys.
+**Note:** This is analysis capacity, not a request-rate limit. Two limits apply: the server-wide number of analyses running and waiting, and each account's share of the waiting queue. Because of the second, your account can receive `429` while other accounts are still being served. It applies to live keys only: test-key requests return synthetic results without running an analysis, so they never receive this `429`. Keep the same retry path in your client for both key types, so code tested with a test key behaves correctly once you switch to a live key.
 
 #### Retry Example
 
-Honour `Retry-After` when present, and fall back to exponential backoff (with a little jitter) otherwise. Retry on `429`, `500`, and `409` — a `409` means a request with the same `Idempotency-Key` is already in progress; wait and retry with the **same key** (see [409 Conflict](#409-conflict)). Other `4xx` errors such as `400` or `422` will not succeed on retry.
+Honour `Retry-After` when present, and fall back to exponential backoff (with a little jitter) otherwise. Retry on `429`, `500`, and `409` — a `409` means a request with the same `Idempotency-Key` is already in progress; wait and retry with the **same key** (see [409 Conflict](#409-conflict)). Other `4xx` errors such as `400` or `422` will not succeed on retry — except `422` with code `analysis_timeout`, which may succeed once the server is less busy (see [Analysis Timeout](#analysis-timeout)).
 
 ```javascript
 // Node.js / TypeScript
@@ -620,7 +696,7 @@ async function analyzeWithRetry(url, maxRetries = 5) {
       body: JSON.stringify({ url }),
     });
 
-    if (response.status !== 429 && response.status !== 500) {
+    if (![409, 429, 500].includes(response.status)) {
       return response; // success or a non-retryable error
     }
     if (attempt === maxRetries) {
@@ -657,7 +733,7 @@ def analyze_with_retry(url, max_retries=5):
             json={'url': url},
         )
 
-        if response.status_code not in (429, 500):
+        if response.status_code not in (409, 429, 500):
             return response  # success or a non-retryable error
         if attempt == max_retries:
             response.raise_for_status()
@@ -679,16 +755,19 @@ Server-side error during processing.
 ```json
 {
   "error": "Failed to analyze PDF",
-  "code": "internal_error"
+  "code": "internal_error",
+  "request_id": "3f2a9c1e-5b7d-4e8a-9c0f-1d2e3b4a5c6d"
 }
 ```
+
+`request_id` is the id of this request, also returned in the `x-request-id` header.
 
 **Cause:** Unexpected server error. This is rare and usually indicates a bug.
 
 **Solution:**
 
 - Retry the request (may be a transient error)
-- If persists, contact support with the `url` for investigation
+- If persists, contact support with the `request_id`
 - Check our status page for any ongoing incidents
 
 ---
@@ -708,7 +787,7 @@ See [testing.md](../testing.md) for the full list of test URLs, synthetic ID tab
 - **Typical:** 2-5 seconds for average PDFs (1-20 pages)
 - **Larger files:** 5-15 seconds for complex PDFs (50-100 pages)
 - **Download timeout:** 30 seconds. Requests where downloading the source URL exceeds this fail with `download_failed` (400).
-- **Analysis timeout:** 20 seconds. Files whose structure takes longer to parse fail with `invalid_pdf` (422). This is independent of the download timeout.
+- **Analysis timeout:** 20 seconds. An analysis that does not finish in time fails with `analysis_timeout` (422) and is not charged. This is independent of the download timeout.
 
 ### Supported PDF Features
 

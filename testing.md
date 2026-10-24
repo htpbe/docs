@@ -1,12 +1,12 @@
 # Testing with Test API Keys
 
-Test API keys let you build and test your integration without using real PDF files, consuming your monthly quota, or incurring any charges. The behavior is modeled after Stripe's test cards — every test URL returns a deterministic, predefined response.
+Test API keys let you build and test your integration without using real PDF files, consuming credits, or incurring any charges. The behavior is modeled after Stripe's test cards — every test URL returns a deterministic, predefined response.
 
 ---
 
 ## What Is a Test Key
 
-Every account (including free) has exactly one test API key alongside its live key(s). The two key types share the same format but differ in prefix:
+Every account has one test API key. Test and live keys share the same format but differ in prefix:
 
 | Key type | Format           | Example              |
 | -------- | ---------------- | -------------------- |
@@ -47,11 +47,14 @@ The server does not make any network request to the test URL. It matches the fil
 
 - No PDF hosting is needed
 - No external dependency that could go down
-- Sub-100 ms responses in most cases
 
-### No quota is consumed
+### No credits are consumed
 
-Test requests are completely free of quota. Running 10,000 test requests does not affect your monthly request count.
+Test requests never consume credits.
+
+### `Idempotency-Key` is ignored
+
+A test key accepts the `Idempotency-Key` header but does not act on it. Nothing is charged, and the same test URL always returns the same synthetic `id`, so there is nothing for the key to protect: a test request never returns `409 idempotency_key_in_progress` or `422 idempotency_key_fingerprint_mismatch`. Exercise those paths against a live key.
 
 ### Results use deterministic synthetic IDs
 
@@ -90,9 +93,9 @@ Because the ID is deterministic, you can hardcode it in your tests without calli
 1. `POST /analyze` → `{ "id": "00000000-0000-4000-8000-000000000005" }`
 2. `GET /result/00000000-0000-4000-8000-000000000005` → full synthetic result
 
-### Results are NOT saved to the database
+### Synthetic results are not stored as checks
 
-Synthetic results are generated on the fly — no DB writes occur. Synthetic IDs are recognized by the server and resolved to mock data without any persistence.
+Test requests do not create checks. Synthetic results never appear in your check history or in `GET /checks`, and no credits are consumed. Synthetic IDs are recognized by the server and resolved to predefined data on every request.
 
 ### Responses are deterministic
 
@@ -134,13 +137,15 @@ Response:
   "filename": "modified-high.pdf",
   "check_date": null,
   "file_size": 1048576,
-  "algorithm_version": "2.44.5",
-  "current_algorithm_version": "2.44.5",
+  "algorithm_version": "X.Y.Z",
+  "current_algorithm_version": "X.Y.Z",
   "status": "modified",
   "creation_date": 1704067200,
   "modification_date": 1710528300,
   "creator": "Adobe Acrobat Pro DC",
+  "creator_truncated": false,
   "producer": "PDFtk Server 2.02",
+  "producer_truncated": false,
   "modification_confidence": "high",
   "date_sequence_valid": true,
   "metadata_completeness_score": 75,
@@ -167,7 +172,9 @@ Response:
 
 Note: `check_date` is always `null` for synthetic test results — do not assert on it in tests.
 
-> **Note:** Version numbers (`algorithm_version`, `current_algorithm_version`) reflect the algorithm in use at the time of analysis. The current version may differ.
+Test-key results always carry a numeric `xref_count` and a boolean `has_incremental_updates`. Live results can return `null` for both, when the number of revisions in the file could not be established, or was not recorded for this check (older records), so handle `null` even though test keys never return it.
+
+> **Note:** `X.Y.Z` stands in for a real version number. For synthetic results, `algorithm_version` and `current_algorithm_version` both return the current algorithm version (except `outdated-version.pdf`) — see the [changelog](https://htpbe.tech/changelog).
 
 Since IDs are deterministic, you can skip Step 1 and call `GET /result/00000000-0000-4000-8000-000000000005` directly in your tests.
 
@@ -191,7 +198,7 @@ Use these to test how your application handles documents that pass verification.
 
 Use these to test how your application handles the case where integrity check is not applicable — PDFs created with office/consumer software, processed through online editors, or scanned from paper cannot be verified.
 
-> The live API can also return `status: "inconclusive"` with three further `status_reason` values — `unverifiable_metadata`, `filled_form_origin`, and `fill_sign_origin` (see [result.md](./api/result.md) for the full enum). These origins depend on structural traits that the synthetic mock flow cannot reproduce, so there are no dedicated test URLs for them. Handle every `inconclusive` reason with the same fallback path — do not branch on the exact reason string.
+> The live API can also return `status: "inconclusive"` with five further `status_reason` values — `unverifiable_metadata`, `filled_form_origin`, `fill_sign_origin`, `visible_signature_origin`, and `analysis_incomplete` (see [result.md](./api/result.md) for the full enum). These origins depend on structural traits that the synthetic mock flow cannot reproduce, so there are no dedicated test URLs for them. Handle every `inconclusive` reason with the same fallback path — do not branch on the exact reason string.
 
 | URL                                                             | `status`       | Notes                                                                                        |
 | --------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------- |
@@ -200,31 +207,24 @@ Use these to test how your application handles the case where integrity check is
 | `https://api.htpbe.tech/v1/test/inconclusive-online-editor.pdf` | `inconclusive` | iLovePDF origin — `status_reason: "online_editor_origin"`, metadata stripped by service      |
 | `https://api.htpbe.tech/v1/test/scanned-document.pdf`           | `inconclusive` | Pure raster scan — `status_reason: "scanned_document"`, no text layer, no fonts, no metadata |
 
-### Modified — Graduated Severity Levels
+### Modified
 
-Use these to test conditional logic and UI states for different levels of tampering.
+Use these to test conditional logic and UI states for modified documents. Branch on `status`, `modification_confidence` and `modification_markers` — the API has no separate severity field.
 
-| URL                                                      | `status`   | Notes                                                    |
-| -------------------------------------------------------- | ---------- | -------------------------------------------------------- |
-| `https://api.htpbe.tech/v1/test/dates-mismatch.pdf`      | `modified` | Modification date 14 days after creation date            |
-| `https://api.htpbe.tech/v1/test/modified-low.pdf`        | `modified` | Minor modification — one incremental update detected     |
-| `https://api.htpbe.tech/v1/test/modified-medium.pdf`     | `modified` | Moderate modification — creator/producer mismatch        |
-| `https://api.htpbe.tech/v1/test/multiple-xref.pdf`       | `modified` | 4 cross-reference tables detected                        |
-| `https://api.htpbe.tech/v1/test/incremental-updates.pdf` | `modified` | 6 incremental update sections                            |
-| `https://api.htpbe.tech/v1/test/embedded-files.pdf`      | `modified` | Embedded file attachments added after creation           |
-| `https://api.htpbe.tech/v1/test/javascript.pdf`          | `modified` | JavaScript code embedded in PDF                          |
-| `https://api.htpbe.tech/v1/test/modified-high.pdf`       | `modified` | Significant modification — multiple updates, tool change |
-
-### Critical Tampering
-
-Use these to test how your application handles severe tampering alerts.
-
-| URL                                                      | `status`   | Notes                                                               |
-| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------- |
-| `https://api.htpbe.tech/v1/test/modified-after-sign.pdf` | `modified` | Modified after digital signing — signature invalidated              |
-| `https://api.htpbe.tech/v1/test/signature-removed.pdf`   | `modified` | Digital signature was removed from the document                     |
-| `https://api.htpbe.tech/v1/test/modified-critical.pdf`   | `modified` | Signature removed + JavaScript detected + 8-step modification chain |
-| `https://api.htpbe.tech/v1/test/both-threats.pdf`        | `modified` | JavaScript + embedded files + signature removed — maximum severity  |
+| URL                                                      | `status`   | `modification_confidence` | `modification_markers`           | Other fields to note                                                          |
+| -------------------------------------------------------- | ---------- | ------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
+| `https://api.htpbe.tech/v1/test/modified-low.pdf`        | `modified` | `high`                    | `HTPBE_MULTIPLE_REVISION_LAYERS` | —                                                                             |
+| `https://api.htpbe.tech/v1/test/modified-medium.pdf`     | `modified` | `high`                    | `HTPBE_MULTIPLE_REVISION_LAYERS` | —                                                                             |
+| `https://api.htpbe.tech/v1/test/multiple-xref.pdf`       | `modified` | `high`                    | `HTPBE_MULTIPLE_REVISION_LAYERS` | —                                                                             |
+| `https://api.htpbe.tech/v1/test/incremental-updates.pdf` | `modified` | `high`                    | `HTPBE_MULTIPLE_REVISION_LAYERS` | —                                                                             |
+| `https://api.htpbe.tech/v1/test/embedded-files.pdf`      | `modified` | `high`                    | `HTPBE_MULTIPLE_REVISION_LAYERS` | `has_embedded_files: true`                                                    |
+| `https://api.htpbe.tech/v1/test/javascript.pdf`          | `modified` | `high`                    | `HTPBE_MULTIPLE_REVISION_LAYERS` | `has_javascript: true`                                                        |
+| `https://api.htpbe.tech/v1/test/modified-high.pdf`       | `modified` | `high`                    | `HTPBE_EDITING_TOOL_FINGERPRINT` | —                                                                             |
+| `https://api.htpbe.tech/v1/test/dates-mismatch.pdf`      | `modified` | `certain`                 | `HTPBE_DATES_DISAGREE`           | —                                                                             |
+| `https://api.htpbe.tech/v1/test/modified-after-sign.pdf` | `modified` | `certain`                 | `HTPBE_POST_SIGNATURE_EDIT`      | `has_digital_signature: true`, `modifications_after_signature: true`          |
+| `https://api.htpbe.tech/v1/test/signature-removed.pdf`   | `modified` | `certain`                 | `HTPBE_SIGNATURE_REMOVED`        | `signature_removed: true`                                                     |
+| `https://api.htpbe.tech/v1/test/modified-critical.pdf`   | `modified` | `certain`                 | `HTPBE_SIGNATURE_REMOVED`        | `signature_removed: true`, `has_javascript: true`                             |
+| `https://api.htpbe.tech/v1/test/both-threats.pdf`        | `modified` | `certain`                 | `HTPBE_SIGNATURE_REMOVED`        | `signature_removed: true`, `has_javascript: true`, `has_embedded_files: true` |
 
 ### Special Field Scenarios
 
@@ -318,17 +318,15 @@ curl -s https://api.htpbe.tech/v1/result/00000000-0000-4000-8000-000000000015 \
 
 ---
 
-### 3. Tampering severity levels
+### 3. Confidence levels
 
-Test how your code handles each severity level:
+Test how your code handles each `modification_confidence` value:
 
-| Severity | Test URL                                                                                                                                                       |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| None     | `https://api.htpbe.tech/v1/test/clean.pdf`                                                                                                                     |
-| Minor    | `https://api.htpbe.tech/v1/test/modified-low.pdf`                                                                                                              |
-| Moderate | `https://api.htpbe.tech/v1/test/multiple-xref.pdf`                                                                                                             |
-| High     | `https://api.htpbe.tech/v1/test/incremental-updates.pdf`, `https://api.htpbe.tech/v1/test/modified-high.pdf`                                                   |
-| Critical | `https://api.htpbe.tech/v1/test/dates-mismatch.pdf`, `https://api.htpbe.tech/v1/test/signature-removed.pdf`, `https://api.htpbe.tech/v1/test/both-threats.pdf` |
+| `modification_confidence` | Test URL                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`                    | `https://api.htpbe.tech/v1/test/clean.pdf`                                                                                                                     |
+| `high`                    | `https://api.htpbe.tech/v1/test/modified-low.pdf`, `https://api.htpbe.tech/v1/test/modified-high.pdf`                                                          |
+| `certain`                 | `https://api.htpbe.tech/v1/test/dates-mismatch.pdf`, `https://api.htpbe.tech/v1/test/signature-removed.pdf`, `https://api.htpbe.tech/v1/test/both-threats.pdf` |
 
 ---
 
@@ -444,13 +442,13 @@ Expected HTTP status: `403`
 
 Some error codes and edge cases cannot be triggered by the normal test mock flow but have dedicated workarounds:
 
-| Scenario                             | How to test                                                                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `402 payment_required`               | Use `https://api.htpbe.tech/v1/test/trigger-402.pdf` — a test key never debits credits, so this synthetic trigger is the only way to reach the `402` code path with a test key |
-| `403 inactive_client`                | Not reachable through the test mocks — a test key receives it only when the account itself has been disabled. Test using a live key on a deactivated account (contact support) |
-| `outdated_warning` field             | Use `https://api.htpbe.tech/v1/test/outdated-version.pdf` — this mock returns `algorithm_version: "1.0.0"`, which triggers `outdated_warning` in the response                  |
-| `date_sequence_valid: false`         | Use `https://api.htpbe.tech/v1/test/date-sequence-invalid.pdf` — modification date is set before creation date                                                                 |
-| `metadata_completeness_score` ranges | Test mocks return a variety of scores (0–80). See the `metadata_completeness_score` column in the full response reference below for per-mock values                            |
+| Scenario                             | How to test                                                                                                                                                                                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `402 payment_required`               | Use `https://api.htpbe.tech/v1/test/trigger-402.pdf` — a test key never debits credits, so this synthetic trigger is the only way to reach the `402` code path with a test key                                                                      |
+| `403 inactive_client`                | Not reachable through the test mocks. It is returned for a live key that has been deactivated, and for any key — live or test — whose account has been disabled. There is no synthetic trigger: handle it as a non-retryable authentication failure |
+| `outdated_warning` field             | Use `https://api.htpbe.tech/v1/test/outdated-version.pdf` — this mock returns `algorithm_version: "1.0.0"`, which triggers `outdated_warning` in the response                                                                                       |
+| `date_sequence_valid: false`         | Use `https://api.htpbe.tech/v1/test/date-sequence-invalid.pdf` — modification date is set before creation date                                                                                                                                      |
+| `metadata_completeness_score` ranges | Test mocks return a variety of scores (0–80). See the `metadata_completeness_score` column in the full response reference below for per-mock values                                                                                                 |
 
 ---
 
@@ -644,7 +642,7 @@ Use this list before switching from test to live keys:
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "consumer_software_origin"` and the `creator`/`producer` tool displayed to the user
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "online_editor_origin"` (online editor, metadata stripped)
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "scanned_document"` (pure raster scan, no text layer)
-- [ ] Application falls back gracefully on any other `status_reason` — `unverifiable_metadata`, `filled_form_origin`, `fill_sign_origin` — without branching on the exact string (these are not reproducible via test URLs)
+- [ ] Application falls back gracefully on any other `status_reason` — `unverifiable_metadata`, `filled_form_origin`, `fill_sign_origin`, `visible_signature_origin`, `analysis_incomplete` — without branching on the exact string (these are not reproducible via test URLs)
 - [ ] UI displays `modification_markers` array items clearly
 - [ ] Code handles `null` values in `creation_date` and `modification_date`
 - [ ] Code handles empty `modification_markers` array
@@ -657,7 +655,7 @@ Use this list before switching from test to live keys:
 
 ## Full Response Reference
 
-Every test URL returns a deterministic result accessible via `GET /api/v1/result/{id}`. Results are not saved to the database — synthetic results are generated on the fly and are accessible at any time with a test key.
+Every test URL returns a deterministic result accessible via `GET /api/v1/result/{id}`. Synthetic results are not stored as checks and never appear in `GET /checks`; they are accessible at any time with a test key.
 
 The field values below show what each fixture returns. The JSON is formatted with nested groupings for readability — **this nesting does not exist in the real API response**. The actual `GET /result/{id}` response is a flat object with all fields at the top level.
 
@@ -971,7 +969,7 @@ Digitally signed, no post-sign modifications.
 **URL:** `https://api.htpbe.tech/v1/test/dates-mismatch.pdf`
 **ID:** `00000000-0000-4000-8000-000000000007`
 
-Modification date 14 days after creation date.
+`status: modified`, marker `HTPBE_DATES_DISAGREE`.
 
 ```json
 {
@@ -1012,7 +1010,7 @@ Modification date 14 days after creation date.
 **URL:** `https://api.htpbe.tech/v1/test/modified-low.pdf`
 **ID:** `00000000-0000-4000-8000-000000000003`
 
-Minor modification — one incremental update.
+`status: modified`, marker `HTPBE_MULTIPLE_REVISION_LAYERS`.
 
 ```json
 {
@@ -1053,7 +1051,7 @@ Minor modification — one incremental update.
 **URL:** `https://api.htpbe.tech/v1/test/modified-medium.pdf`
 **ID:** `00000000-0000-4000-8000-000000000004`
 
-Moderate modification — creator/producer mismatch.
+`status: modified`, marker `HTPBE_MULTIPLE_REVISION_LAYERS`.
 
 ```json
 {
@@ -1094,7 +1092,7 @@ Moderate modification — creator/producer mismatch.
 **URL:** `https://api.htpbe.tech/v1/test/multiple-xref.pdf`
 **ID:** `00000000-0000-4000-8000-00000000000a`
 
-4 cross-reference tables detected.
+`status: modified`, marker `HTPBE_MULTIPLE_REVISION_LAYERS`.
 
 ```json
 {
@@ -1135,7 +1133,7 @@ Moderate modification — creator/producer mismatch.
 **URL:** `https://api.htpbe.tech/v1/test/incremental-updates.pdf`
 **ID:** `00000000-0000-4000-8000-000000000009`
 
-6 incremental update sections.
+`status: modified`, marker `HTPBE_MULTIPLE_REVISION_LAYERS`.
 
 ```json
 {
@@ -1176,7 +1174,7 @@ Moderate modification — creator/producer mismatch.
 **URL:** `https://api.htpbe.tech/v1/test/embedded-files.pdf`
 **ID:** `00000000-0000-4000-8000-00000000000f`
 
-Embedded file attachments added after creation.
+`status: modified`, marker `HTPBE_MULTIPLE_REVISION_LAYERS`, `has_embedded_files: true`.
 
 ```json
 {
@@ -1217,7 +1215,7 @@ Embedded file attachments added after creation.
 **URL:** `https://api.htpbe.tech/v1/test/javascript.pdf`
 **ID:** `00000000-0000-4000-8000-00000000000e`
 
-JavaScript code embedded in the PDF.
+`status: modified`, marker `HTPBE_MULTIPLE_REVISION_LAYERS`, `has_javascript: true`.
 
 ```json
 {
@@ -1258,7 +1256,7 @@ JavaScript code embedded in the PDF.
 **URL:** `https://api.htpbe.tech/v1/test/modified-high.pdf`
 **ID:** `00000000-0000-4000-8000-000000000005`
 
-Significant modification — multiple saves, tool changed to PDFtk.
+`status: modified`, marker `HTPBE_EDITING_TOOL_FINGERPRINT`.
 
 ```json
 {
@@ -1299,7 +1297,7 @@ Significant modification — multiple saves, tool changed to PDFtk.
 **URL:** `https://api.htpbe.tech/v1/test/modified-after-sign.pdf`
 **ID:** `00000000-0000-4000-8000-00000000000d`
 
-Modified after digital signing — signature is now invalidated.
+`status: modified`, marker `HTPBE_POST_SIGNATURE_EDIT`, `modifications_after_signature: true`.
 
 ```json
 {
@@ -1340,7 +1338,7 @@ Modified after digital signing — signature is now invalidated.
 **URL:** `https://api.htpbe.tech/v1/test/signature-removed.pdf`
 **ID:** `00000000-0000-4000-8000-00000000000c`
 
-Digital signature was removed from the document.
+`status: modified`, marker `HTPBE_SIGNATURE_REMOVED`, `signature_removed: true`.
 
 ```json
 {
@@ -1381,7 +1379,7 @@ Digital signature was removed from the document.
 **URL:** `https://api.htpbe.tech/v1/test/modified-critical.pdf`
 **ID:** `00000000-0000-4000-8000-000000000006`
 
-Signature removed + JavaScript detected + 8-step modification chain.
+`status: modified`, marker `HTPBE_SIGNATURE_REMOVED`, `signature_removed: true`, `has_javascript: true`.
 
 ```json
 {
@@ -1422,7 +1420,7 @@ Signature removed + JavaScript detected + 8-step modification chain.
 **URL:** `https://api.htpbe.tech/v1/test/both-threats.pdf`
 **ID:** `00000000-0000-4000-8000-000000000010`
 
-JavaScript + embedded files + signature removed. Maximum severity.
+`status: modified`, marker `HTPBE_SIGNATURE_REMOVED`, `signature_removed: true`, `has_javascript: true`, `has_embedded_files: true`.
 
 ```json
 {
@@ -1463,7 +1461,7 @@ JavaScript + embedded files + signature removed. Maximum severity.
 **URL:** `https://api.htpbe.tech/v1/test/date-sequence-invalid.pdf`
 **ID:** `00000000-0000-4000-8000-000000000012`
 
-Modification date is before creation date — impossible in a normal workflow, indicates date field tampering.
+`status: modified`, marker `HTPBE_DATES_DISAGREE`. The modification date is earlier than the creation date.
 
 ```json
 {

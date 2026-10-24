@@ -74,13 +74,15 @@ Authorization: Bearer YOUR_API_KEY
 - Example: `creator=Microsoft Word for Microsoft 365` finds only PDFs created in Word
 - Can combine: `creator=Word&producer=Adobe PDF Library` finds Word docs converted with Adobe
 
+All three filters are exact matches against the **stored** value. When `creator_truncated` / `producer_truncated` is `true`, the stored value is only its beginning, so a filter given the full text will not match it – only the stored prefix will.
+
 **`status`**
 
 Exact match on the verdict field. Accepts one value:
 
 - `intact` — no structural evidence of modification
 - `modified` — forensic evidence of post-creation modification found (includes consumer software documents where modification was detected)
-- `inconclusive` — consumer software, online editor, scanned, unverifiable (re-rendered or image-only), filled-form, or Fill & Sign origin with no modification detected; integrity check does not apply to documents anyone can create, reprocess, fill in, or scan from scratch
+- `inconclusive` — no modification was established, and the check cannot confirm the document is unchanged: either it belongs to a class anyone can create, reprocess, fill in, or scan from scratch, or its history after creation could not be established, or it carries a visible signature that the check cannot confirm as unchanged, or the check could not be completed in full. `GET /result/{id}` returns the specific cause in `status_reason`
 
 Omit to return all checks regardless of verdict.
 
@@ -115,7 +117,7 @@ curl 'https://api.htpbe.tech/v1/checks?tool=Adobe%20PDF%20Library%2015.0&limit=5
 curl 'https://api.htpbe.tech/v1/checks?status=modified&limit=200' \
   -H "Authorization: Bearer htpbe_live_sk_1234567890abcdef"
 
-# Get inconclusive checks (consumer software, online editor, scanned, unverifiable, filled-form, or Fill & Sign origin)
+# Get inconclusive checks (any cause — see GET /result/{id} status_reason)
 curl 'https://api.htpbe.tech/v1/checks?status=inconclusive&limit=200' \
   -H "Authorization: Bearer htpbe_live_sk_1234567890abcdef"
 ```
@@ -246,7 +248,7 @@ Returns a paginated list of check results with metadata for navigation.
 - **Max Length:** Equals `limit` parameter (or less on last page)
 - **Description:** Array of PDF check results
 - **Empty When:** No checks match the filters, or offset is beyond total results
-- **Note:** Test API keys (`htpbe_test_...`) always return an empty `data` array with `total: 0`. Test keys return deterministic synthetic check IDs from `/analyze` but do not write to the database, so no history is stored.
+- **Note:** Test API keys (`htpbe_test_...`) always return an empty `data` array with `total: 0`. Test keys return deterministic synthetic check IDs from `/analyze`, but synthetic results are not stored as checks and never appear in check history.
 
 ##### `total`
 
@@ -304,6 +306,8 @@ Each item in the `data` array has the following structure:
   // Tools
   creator: string | null;
   producer: string | null;
+  creator_truncated: boolean;
+  producer_truncated: boolean;
 
   // File Properties
   file_size: number;
@@ -318,7 +322,7 @@ Each item in the `data` array has the following structure:
   has_javascript: boolean;
   has_digital_signature: boolean;
   has_embedded_files: boolean;
-  has_incremental_updates: boolean;
+  has_incremental_updates: boolean | null;
 
   // Structure
   update_chain_length: number;
@@ -373,7 +377,7 @@ Each item in the `data` array has the following structure:
 - **Description:** Verdict for this check. Priority: `modified > inconclusive > intact`
 - **Values:**
   - `"modified"` = forensic evidence of post-creation modification found; takes priority over origin type — a modified Word document is still `modified`
-  - `"inconclusive"` = consumer software, online editor, scanned, unverifiable (re-rendered or image-only), filled-form, or Fill & Sign origin (Word, LibreOffice, iLovePDF, scanned images, browser/library render output, interactive forms, etc.) with no modification detected; integrity check does not apply to documents anyone can create, reprocess, fill in, or scan from scratch
+  - `"inconclusive"` = no modification was established and the check cannot confirm the document is unchanged — it belongs to a class anyone can create, reprocess, fill in, or scan from scratch (Word, LibreOffice, iLovePDF, scanned images, interactive forms, etc.), or its history after creation could not be established, or it carries a visible signature that the check cannot confirm as unchanged, or the check could not be completed in full; `GET /result/{id}` returns the specific cause in `status_reason`
   - `"intact"` = no structural evidence of modification
 - **Note:** For full verdict details (`modification_markers`, `modification_confidence`, `status_reason`), retrieve via `GET /api/v1/result/{id}`
 
@@ -382,14 +386,7 @@ Each item in the `data` array has the following structure:
 - **Type:** `number` (integer)
 - **Always Present:** Yes
 - **Range:** `0` to `100`
-- **Description:** Metadata completeness and quality score
-- **Interpretation:**
-  - `90-100` - Excellent metadata (all fields present)
-  - `70-89` - Good metadata coverage
-  - `50-69` - Moderate metadata
-  - `30-49` - Limited metadata (harder to verify)
-  - `0-29` - Poor/missing metadata
-- **Note:** Low metadata score doesn't mean modification, just harder to analyze
+- **Description:** How complete the document’s descriptive metadata is. Descriptive only – neither a low nor a high score is by itself evidence for or against modification. Use `status` (and `modification_markers` via `GET /api/v1/result/{id}`) for the verdict.
 
 ---
 
@@ -398,28 +395,44 @@ Each item in the `data` array has the following structure:
 ##### `creator`
 
 - **Type:** `string | null`
-- **Can Be Null:** Yes (if PDF lacks Creator metadata)
+- **Can Be Null:** Yes
 - **Description:** Software that created the original document
 - **Examples:**
   - `"Microsoft Word for Microsoft 365"`
   - `"Adobe InDesign CC"`
   - `"LibreOffice Writer"`
   - `"Google Docs"`
-  - `null` - No creator metadata
+  - `null` - No value is reported
 - **Usage:** Understand document origin, identify workflows
+- **May be a prefix:** see `creator_truncated`.
 
 ##### `producer`
 
 - **Type:** `string | null`
-- **Can Be Null:** Yes (if PDF lacks Producer metadata)
+- **Can Be Null:** Yes
 - **Description:** Software that generated the final PDF file
 - **Examples:**
   - `"Adobe PDF Library 15.0"`
   - `"Microsoft: Print To PDF"`
   - `"PDFKit"`
   - `"iText 7.0.0"`
-  - `null` - No producer metadata
-- **Usage:** Identify PDF generation tools, detect suspicious tool combinations
+  - `null` - No value is reported
+- **Usage:** See which software the file reports as its producer
+- **May be a prefix:** see `producer_truncated`.
+
+##### `creator_truncated`
+
+- **Type:** `boolean`
+- **Can Be Null:** No (always present)
+- **Description:** `true` when `creator` is only the beginning of a longer value, returned as a bare prefix with no ellipsis. `false` means the value was not shortened; results stored before this field existed were never shortened and can be longer than current ones.
+- **Note:** Only the stored and returned copy is shortened, and detection never uses it. Never display or compare a truncated value as if it were the complete field.
+
+##### `producer_truncated`
+
+- **Type:** `boolean`
+- **Can Be Null:** No (always present)
+- **Description:** `true` when `producer` is only the beginning of a longer value, returned as a bare prefix with no ellipsis. `false` means the value was not shortened; results stored before this field existed were never shortened and can be longer than current ones.
+- **Note:** Only the stored and returned copy is shortened, and detection never uses it. Never display or compare a truncated value as if it were the complete field.
 
 ---
 
@@ -439,22 +452,18 @@ Each item in the `data` array has the following structure:
 
 - **Type:** `number` (integer)
 - **Always Present:** Yes
-- **Range:** `0` and higher (0 only for legacy records; newly analyzed files always have ≥ 1)
+- **Range:** `0` and higher (`0` when the value could not be measured – a legacy record or an incomplete analysis)
 - **Description:** Number of pages in the PDF
 - **Example:** `15` = 15-page document
-- **Usage:** Correlate document size with modification likelihood
+- **Usage:** Document size and complexity
 
 ##### `pdf_version`
 
 - **Type:** `string | null`
-- **Can Be Null:** Yes (rare)
-- **Description:** PDF specification version
-- **Examples:**
-  - `"1.7"` - Most common (Acrobat 8.x+)
-  - `"1.4"` - Older standard (Acrobat 5.x)
-  - `"1.5"` - Acrobat 6.x
-  - `"2.0"` - Modern ISO standard
-  - `null` - Version not specified
+- **Can Be Null:** Yes (legacy records)
+- **Description:** PDF version declared in the file header
+- **Examples:** `"1.7"`, `"1.4"`, `"2.0"`
+- **Special Values:** `"unknown"` when the header declares no version; `""` when the file structure could not be read; `null` for legacy records
 - **Usage:** Identify old PDFs, technology compatibility
 
 ---
@@ -476,8 +485,7 @@ Each item in the `data` array has the following structure:
 - **Can Be Null:** Yes (if PDF lacks ModDate)
 - **Description:** When the PDF was last modified (from metadata)
 - **Example:** `1738368000` = February 1, 2026, 00:00:00 UTC
-- **Note:** Can be forged or missing
-- **Usage:** Compare with `creation_date` to detect editing time gaps
+- **Note:** Read from embedded metadata, which any software can write; it can be forged or missing. Do not derive a verdict by comparing it with `creation_date` – date findings are reported in `status` (and `modification_markers` via `GET /api/v1/result/{id}`).
 
 ---
 
@@ -502,7 +510,7 @@ Each item in the `data` array has the following structure:
   - `true` = Digitally signed
   - `false` = Not signed
 - **Note:** Signature validity is NOT checked (only presence)
-- **Cross-reference:** If `has_digital_signature=true` AND `status="modified"` = signature likely invalidated
+- **Cross-reference:** Whether the verdict involves the signature is reported in `modification_markers` via `GET /api/v1/result/{id}`.
 
 ##### `has_embedded_files`
 
@@ -516,13 +524,11 @@ Each item in the `data` array has the following structure:
 
 ##### `has_incremental_updates`
 
-- **Type:** `boolean`
+- **Type:** `boolean | null`
 - **Always Present:** Yes
-- **Description:** Whether PDF has incremental update structure (been saved multiple times)
-- **Values:**
-  - `true` = PDF has been edited and saved incrementally
-  - `false` = PDF was generated in one operation
-- **Note:** Not always malicious - many legitimate workflows create incremental updates
+- **Description:** Whether the file contains incremental update sections
+- **Null:** The number of revisions in the file could not be established, or was not recorded for this check (older records). `null` is not `false`.
+- **Note:** Many legitimate workflows produce incremental updates, and their absence is not evidence that the document is unmodified.
 
 ---
 
@@ -532,21 +538,16 @@ Each item in the `data` array has the following structure:
 
 - **Type:** `number` (integer)
 - **Always Present:** Yes
-- **Range:** `1` and higher
-- **Description:** Number of times PDF has been saved (update chain length)
-- **Example:** `12` = document was edited and saved 12 times
-- **Interpretation:**
-  - `1` = Original, never edited
-  - `2-5` = Light editing
-  - `6-10` = Moderate editing
-  - `11+` = Heavy editing
-- **Usage:** Identify heavily modified documents
+- **Range:** `0` and higher (`0` when the value could not be measured – a legacy record or an incomplete analysis)
+- **Description:** Length of the file’s update chain
+- **Example:** `3`
+- **Note:** Reported for transparency; the value alone does not determine the verdict – see `status`.
 
 ##### `object_count`
 
 - **Type:** `number` (integer)
 - **Always Present:** Yes
-- **Range:** `0` and higher (0 only for legacy records; newly analyzed files always have ≥ 1)
+- **Range:** `0` and higher (`0` when the value could not be measured – a legacy record or an incomplete analysis)
 - **Description:** Total number of internal PDF objects (pages, fonts, images, etc.)
 - **Example:** `834` = 834 internal objects
 - **Usage:** Measure document complexity
@@ -574,6 +575,8 @@ Each item in the `data` array has the following structure:
       "metadata_completeness_score": 85,
       "creator": "Microsoft Word for Microsoft 365",
       "producer": "Adobe PDF Library 15.0",
+      "creator_truncated": false,
+      "producer_truncated": false,
       "file_size": 524288,
       "page_count": 5,
       "pdf_version": "1.7",
@@ -599,6 +602,8 @@ Each item in the `data` array has the following structure:
       "metadata_completeness_score": 92,
       "creator": "Adobe Acrobat Pro DC",
       "producer": "Adobe PDF Library 15.0",
+      "creator_truncated": false,
+      "producer_truncated": false,
       "file_size": 1048576,
       "page_count": 12,
       "pdf_version": "1.7",
@@ -701,9 +706,12 @@ Server error during query execution.
 ```json
 {
   "error": "Failed to fetch checks",
-  "code": "internal_error"
+  "code": "internal_error",
+  "request_id": "3f2a9c1e-5b7d-4e8a-9c0f-1d2e3b4a5c6d"
 }
 ```
+
+`request_id` is the id of this request, also returned in the `x-request-id` header.
 
 **Cause:** Unexpected database or server error.
 
@@ -711,7 +719,7 @@ Server error during query execution.
 
 - Retry the request
 - Simplify filters (remove some parameters)
-- If persists, contact support
+- If persists, contact support with the `request_id`
 
 ---
 
