@@ -18,7 +18,7 @@ An `inconclusive` result can carry `status_reason` `analysis_incomplete` or `vis
 
 ## Timeouts return `analysis_timeout`
 
-An analysis that does not finish within its time limit returns `422` with code `analysis_timeout` instead of `invalid_pdf` (see [Analysis Timeout](analyze.md#analysis-timeout)). The body keeps its shape (`error`, `code`, `details`). Nothing is stored and no credit or quota is used.
+An analysis that does not finish within its time limit returns `422` with code `analysis_timeout` instead of `invalid_pdf` (see [Analysis Timeout](analyze.md#analysis-timeout)). The body keeps its shape (`error`, `code`, `details`). No result is stored and no credit or quota is used.
 
 - Unlike `invalid_pdf`, a timeout can succeed on retry: wait about a minute and retry with backoff.
 - Treat any error code you do not recognise as a failed request.
@@ -32,7 +32,7 @@ An analysis that does not finish within its time limit returns `422` with code `
 - URLs with embedded credentials (`https://user:pass@…`) are rejected with `400 invalid_url_format`.
 - `5xx` error bodies include a `request_id`. Quote it when you contact support.
 - `429 server_at_capacity` is also returned when your account already holds its share of the analysis queue, counted across all of its API keys, so your account can receive it while other accounts are served (see [429 Too Many Requests](analyze.md#429-too-many-requests)). Retry handling is unchanged.
-- A file whose internal structure cannot be read returns `422 invalid_pdf` instead of `500`. An analysis that is stopped by a fault on our side also returns `422 invalid_pdf`. In both cases nothing is stored and no credit or quota is used (see [Unreadable Document Structure](analyze.md#unreadable-document-structure) and [Analysis Interrupted](analyze.md#analysis-interrupted)). Do not retry either unchanged.
+- A file whose internal structure cannot be read returns `422 invalid_pdf` instead of `500`. An analysis that is stopped by a fault on our side also returns `422 invalid_pdf`. In both cases no result is stored and no credit or quota is used (see [Unreadable Document Structure](analyze.md#unreadable-document-structure) and [Analysis Interrupted](analyze.md#analysis-interrupted)). Do not retry either unchanged.
 - `details` on `invalid_pdf` and `download_failed` errors is a fixed string. Do not parse it; branch on `code`.
 - `pdf_version` can be an empty string, and counters and flags can be `0` or `false` placeholders, on an `inconclusive` result with `status_reason` `analysis_incomplete` (see [`GET /result/{id}`](result.md)).
 - Some documents can return a different verdict, list of findings, confidence or `status_reason` than an earlier version returned. If a result issued earlier matters to you, re-submit the document.
