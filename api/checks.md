@@ -377,7 +377,7 @@ Each item in the `data` array has the following structure:
 - **Description:** Verdict for this check. Priority: `modified > inconclusive > intact`
 - **Values:**
   - `"modified"` = forensic evidence of post-creation modification found; takes priority over origin type — a modified Word document is still `modified`
-  - `"inconclusive"` = no modification was established and the check cannot confirm the document is unchanged — it belongs to a class anyone can create, reprocess, fill in, or scan from scratch (Word, LibreOffice, iLovePDF, scanned images, interactive forms, etc.), or its history after creation could not be established, or it carries a visible signature that the check cannot confirm as unchanged, or the check could not be completed in full; `GET /result/{id}` returns the specific cause in `status_reason`
+  - `"inconclusive"` = no modification was established and the check cannot confirm the document is unchanged — it belongs to a class anyone can create, reprocess, fill in, or scan from scratch (Word, LibreOffice, iLovePDF, scans, completed forms, etc.), or its history after creation could not be established, or it carries a visible signature that the check cannot confirm as unchanged, or the check could not be completed in full; `GET /result/{id}` returns the specific cause in `status_reason`
   - `"intact"` = no structural evidence of modification
 - **Note:** For full verdict details (`modification_markers`, `modification_confidence`, `status_reason`), retrieve via `GET /api/v1/result/{id}`
 

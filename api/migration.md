@@ -29,6 +29,9 @@ An analysis that does not finish within its time limit returns `422` with code `
 
 ## Smaller changes
 
+- Test keys (`htpbe_test_...`) are strictly synthetic. [`GET /checks`](checks.md) returns `200` with an empty `data` array and `total: 0`, and [`GET /result/{id}`](result.md) returns `404 not_found` for any well-formed id outside the predefined synthetic ids, including a real check id created by the same account with a live key. Earlier versions could return those real checks to a test key. Read real results with a live key.
+- A request is refused with `403 inactive_client` when a live key has been deactivated or the account behind the key has been disabled. A test key now also receives it when its account has been disabled. Do not retry; contact support.
+- The `filename` of a check falls back to `"document.pdf"` when you send no `original_filename` and the last segment of the URL path is not a `.pdf` filename (for example a share-link token, an ID, or an empty path). Earlier versions stored that last segment as it was; checks created before this version keep their stored name. Pass `original_filename` if you need a specific name (see [`GET /result/{id}`](result.md)).
 - URLs with embedded credentials (`https://user:pass@…`) are rejected with `400 invalid_url_format`.
 - `5xx` error bodies include a `request_id`. Quote it when you contact support.
 - `429 server_at_capacity` is also returned when your account already holds its share of the analysis queue, counted across all of its API keys, so your account can receive it while other accounts are served (see [429 Too Many Requests](analyze.md#429-too-many-requests)). Retry handling is unchanged.

@@ -200,12 +200,12 @@ Use these to test how your application handles the case where integrity check is
 
 > The live API can also return `status: "inconclusive"` with five further `status_reason` values — `unverifiable_metadata`, `filled_form_origin`, `fill_sign_origin`, `visible_signature_origin`, and `analysis_incomplete` (see [result.md](./api/result.md) for the full enum). These origins depend on structural traits that the synthetic mock flow cannot reproduce, so there are no dedicated test URLs for them. Handle every `inconclusive` reason with the same fallback path — do not branch on the exact reason string.
 
-| URL                                                             | `status`       | Notes                                                                                        |
-| --------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------- |
-| `https://api.htpbe.tech/v1/test/dates-same.pdf`                 | `inconclusive` | LibreOffice origin — `status_reason: "consumer_software_origin"`                             |
-| `https://api.htpbe.tech/v1/test/inconclusive.pdf`               | `inconclusive` | Microsoft Excel origin — `status_reason: "consumer_software_origin"`                         |
-| `https://api.htpbe.tech/v1/test/inconclusive-online-editor.pdf` | `inconclusive` | iLovePDF origin — `status_reason: "online_editor_origin"`, metadata stripped by service      |
-| `https://api.htpbe.tech/v1/test/scanned-document.pdf`           | `inconclusive` | Pure raster scan — `status_reason: "scanned_document"`, no text layer, no fonts, no metadata |
+| URL                                                             | `status`       | Notes                                                                                   |
+| --------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------- |
+| `https://api.htpbe.tech/v1/test/dates-same.pdf`                 | `inconclusive` | LibreOffice origin — `status_reason: "consumer_software_origin"`                        |
+| `https://api.htpbe.tech/v1/test/inconclusive.pdf`               | `inconclusive` | Microsoft Excel origin — `status_reason: "consumer_software_origin"`                    |
+| `https://api.htpbe.tech/v1/test/inconclusive-online-editor.pdf` | `inconclusive` | iLovePDF origin — `status_reason: "online_editor_origin"`, metadata stripped by service |
+| `https://api.htpbe.tech/v1/test/scanned-document.pdf`           | `inconclusive` | Scanned document — `status_reason: "scanned_document"`                                  |
 
 ### Modified
 
@@ -641,7 +641,7 @@ Use this list before switching from test to live keys:
 - [ ] Application handles `status: "modified"` at low, medium, and high risk
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "consumer_software_origin"` and the `creator`/`producer` tool displayed to the user
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "online_editor_origin"` (online editor, metadata stripped)
-- [ ] Application handles `status: "inconclusive"` with `status_reason: "scanned_document"` (pure raster scan, no text layer)
+- [ ] Application handles `status: "inconclusive"` with `status_reason: "scanned_document"` (scanned document)
 - [ ] Application falls back gracefully on any other `status_reason` — `unverifiable_metadata`, `filled_form_origin`, `fill_sign_origin`, `visible_signature_origin`, `analysis_incomplete` — without branching on the exact string (these are not reproducible via test URLs)
 - [ ] UI displays `modification_markers` array items clearly
 - [ ] Code handles `null` values in `creation_date` and `modification_date`
@@ -885,7 +885,7 @@ iLovePDF origin — processed through an online editing service, metadata stripp
 **URL:** `https://api.htpbe.tech/v1/test/scanned-document.pdf`
 **ID:** `00000000-0000-4000-8000-000000000015`
 
-Pure raster scan — no text layer, no fonts, no metadata. Anyone can print and scan a document.
+Scanned document. Anyone can print and scan a document.
 
 ```json
 {

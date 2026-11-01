@@ -19,7 +19,7 @@ HTPBE analyzes a PDF file and returns one of three verdicts:
 
 - **`intact`** — no structural evidence of modification
 - **`modified`** — forensic evidence of post-creation modification found
-- **`inconclusive`** — no modification was established, and the check cannot confirm the document is unchanged. Four kinds of cause sit under it. The document belongs to a class anyone can create, reprocess, fill in, or scan from scratch, so the integrity check does not apply to it — created with consumer software (Microsoft Word, LibreOffice, Google Docs, etc.), processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.), a pure raster scan, a filled-in interactive form, or a Fill & Sign annotation pass. Or the document's history after creation could not be established (`unverifiable_metadata`). Or the document carries a visible signature that the check cannot confirm as unchanged (`visible_signature_origin`). Or the check could not be completed in full (`analysis_incomplete`). The specific reason is returned in `status_reason` (see [`GET /result/{id}`](api/result.md))
+- **`inconclusive`** — no modification was established, and the check cannot confirm the document is unchanged. Four kinds of cause sit under it. The document belongs to a class anyone can create, reprocess, fill in, or scan from scratch, so the integrity check does not apply to it — created with consumer software (Microsoft Word, LibreOffice, Google Docs, etc.), processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.), a scan, a completed form, or a fill-and-sign overlay. Or the document's history after creation could not be established (`unverifiable_metadata`). Or the document carries a visible signature that the check cannot confirm as unchanged (`visible_signature_origin`). Or the check could not be completed in full (`analysis_incomplete`). The specific reason is returned in `status_reason` (see [`GET /result/{id}`](api/result.md))
 
 **What "No Traces Found" actually means:** The algorithm found no forensic evidence of modification — no structural artifacts, no metadata inconsistencies, no editing tool signatures. This is a statement about what was detected, not a guarantee of authenticity. A document fabricated from scratch and exported cleanly may also show no traces, because it was never modified after creation — only created with false content. Absence of evidence is not evidence of absence.
 
@@ -133,7 +133,7 @@ Selected mock URLs (see [testing.md](./testing.md) for full list):
 - `.../test/both-threats.pdf` — Modified, JS + embedded files + signature removed
 - `.../test/inconclusive.pdf` — Inconclusive, consumer software origin (Microsoft Excel)
 - `.../test/inconclusive-online-editor.pdf` — Inconclusive, online editor origin (iLovePDF)
-- `.../test/scanned-document.pdf` — Inconclusive, scanned document (no text layer)
+- `.../test/scanned-document.pdf` — Inconclusive, scanned document
 
 ---
 

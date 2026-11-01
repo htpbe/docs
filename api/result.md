@@ -253,7 +253,7 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 - **Description:** **PRIMARY VERDICT.** Priority: `modified > inconclusive > intact`
   - `"modified"` — forensic evidence of post-creation modification detected; takes priority over origin type — a modified Word or Excel document is still `modified`
   - `"inconclusive"` — no modification was established, and the check cannot confirm the document is unchanged. The cause is one of four kinds: the document belongs to a class anyone can create, reprocess, fill in, or scan from scratch, so an integrity check does not apply to it (`consumer_software_origin`, `online_editor_origin`, `scanned_document`, `filled_form_origin`, `fill_sign_origin`); the document's history after creation could not be established (`unverifiable_metadata`); the document carries a visible signature that the check cannot confirm as unchanged (`visible_signature_origin`); or the check could not be completed in full (`analysis_incomplete`). The specific cause is in `status_reason`
-  - `"intact"` — no structural evidence of modification, and the document did not originate from consumer software, an online editor, or a scan
+  - `"intact"` — no structural evidence of modification, and no inconclusive cause applies (see `status_reason`)
 - **Note:** `status_reason` only appears when `status === "inconclusive"`
 
 ##### `status_reason`
@@ -264,12 +264,12 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 - **Values:**
   - `"consumer_software_origin"` — the PDF was created by consumer software (Microsoft Word, LibreOffice, Google Docs, etc.) or a freely available HTML-to-PDF renderer. These tools let anyone create a document from scratch, so there is no meaningful "original" to compare against. For a file that _claims_ institutional origin (a payslip, an invoice, a bank statement), this origin is itself a strong signal to route for review — a real payroll or banking system does not distribute documents this way. **If the document will support a financial or compliance decision, verify its content directly with the issuing organisation.**
   - `"online_editor_origin"` — the PDF was processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.). These services strip original metadata, making provenance verification impossible.
-  - `"scanned_document"` — the PDF is a pure raster scan (no fonts, no text layer, at least one image per page). Anyone can print and scan a document, so its content cannot be verified through metadata analysis.
+  - `"scanned_document"` — the PDF is a scanned document. Anyone can print and scan a document, so its content cannot be confirmed through a structural check. **If the document will support a financial or compliance decision, request the original digital file from the issuing organisation.**
   - `"unverifiable_metadata"` — the document's history after creation could not be established, so the check cannot confirm that it is unchanged. That is not a finding that the document was edited, and not a statement that it is clean. **If the document will support a financial or compliance decision, confirm its content directly with the issuing organisation.**
-  - `"filled_form_origin"` — the PDF is an interactive form (AcroForm) with at least one filled field. A form can be filled or re-filled any number of times, so a structural check cannot certify what it currently shows.
-  - `"fill_sign_origin"` — the PDF carries an Adobe Fill & Sign overlay, which lets anyone add text and marks over a page. A structural check cannot separate an original fill from a later edit.
-  - `"visible_signature_origin"` — the document carries a visible signature that the check cannot confirm as unchanged, so the result is inconclusive rather than intact. Nothing here is a statement about the signature's validity — this check never tests the certificate, the certificate chain, the signer's identity, or whether the signed digest matches. Structural consistency is not authenticity.
-  - `"analysis_incomplete"` — part of the analysis did not finish, so the document was not fully examined, and no modification was established in the part that did. `modification_markers[]` is empty, and that emptiness is not evidence the document is clean. (If a modification was established despite the incomplete analysis, the result is `modified` with its markers instead, and carries no `status_reason`.) This describes the check, not the document. It uses a credit or quota like any other delivered result. (An analysis stopped by a fault on our side returns no result at all — see [Analysis Interrupted](./analyze.md#analysis-interrupted).) Reading this result again, or replaying the original request with the same `Idempotency-Key`, costs nothing and returns this same result. Submitting the file again (with no key or a new one) is a new analysis that may use another credit or quota — see [Quota & Credits](./analyze.md#quota--credits). Submit it again at most once; if that also returns `analysis_incomplete`, treat the document as unverified rather than clean.
+  - `"filled_form_origin"` — the PDF is a form with filled-in fields, so a structural check cannot certify what it currently shows. **If the document will support a financial or compliance decision, request the issuer's own copy.**
+  - `"fill_sign_origin"` — the PDF carries a fill-and-sign overlay, so a structural check cannot certify what it currently shows. **If the document will support a financial or compliance decision, request the issuer's own copy.**
+  - `"visible_signature_origin"` — the document carries a visible signature that the check cannot confirm as unchanged, so the result is inconclusive rather than intact. Nothing here is a statement about the signature's validity — this check never tests the certificate, the certificate chain, the signer's identity, or whether the signed digest matches. A structural check is not an authenticity check.
+  - `"analysis_incomplete"` — the check could not be completed in full, so the document was not fully examined, and no modification was established in the part that was examined. `modification_markers[]` is empty, and that emptiness is not evidence the document is clean. (If a modification was established despite the incomplete analysis, the result is `modified` with its markers instead, and carries no `status_reason`.) This describes the check, not the document. It uses a credit or quota like any other delivered result. (An analysis stopped by a fault on our side returns no result at all — see [Analysis Interrupted](./analyze.md#analysis-interrupted).) Reading this result again, or replaying the original request with the same `Idempotency-Key`, costs nothing and returns this same result. Submitting the file again (with no key or a new one) is a new analysis that may use another credit or quota — see [Quota & Credits](./analyze.md#quota--credits). Treat the document as unverified rather than clean.
 - **Usage:** Always check `status_reason` when `status === "inconclusive"` — it tells you _why_ the result is inconclusive, not just that it is.
 
 Handle every branch — an `inconclusive` verdict is not a failure and not a pass. It means no modification was established and the check cannot confirm the document is unchanged, so route the document by _why_ rather than treating it as clean:
@@ -289,15 +289,15 @@ function handleResult(result) {
       // Not a pass — branch on status_reason to decide handling.
       switch (result.status_reason) {
         case 'scanned_document':
-        // Pure raster scan — no text layer, provenance unverifiable.
+        // Scanned document — content cannot be confirmed through a structural check.
         case 'online_editor_origin':
         // Processed through an online editor — original metadata stripped.
         case 'unverifiable_metadata':
         // Post-creation history could not be established — cannot certify unchanged.
         case 'filled_form_origin':
-        // Interactive form with filled fields — content can be re-filled at any time.
+        // Form with filled-in fields — current content cannot be certified.
         case 'fill_sign_origin':
-        // Adobe Fill & Sign overlay — an original fill can't be told from a later edit.
+        // Fill-and-sign overlay — current content cannot be certified.
         case 'consumer_software_origin':
           // Created in consumer software or a free HTML-to-PDF renderer.
           // On a document that CLAIMS institutional origin (payslip, invoice, bank
@@ -305,16 +305,13 @@ function handleResult(result) {
           // the issuing organisation before relying on it.
           return 'verify-with-issuer';
         case 'visible_signature_origin':
-          // Signed, with a drawn signature appearance. Structural consistency is not
-          // authenticity — the signature itself was not validated.
+          // Signed, with a drawn signature appearance. A structural check is not an
+          // authenticity check — the signature itself was not validated.
           return 'verify-with-issuer';
         case 'analysis_incomplete':
-          // The check did not finish — this says nothing about the document.
-          // Submitting it again (no Idempotency-Key, or a new one) is a new analysis
-          // and may use another credit or quota; reusing the original key only returns this
-          // same result. Submit again at most once — if the new result is also
-          // analysis_incomplete, treat the document as unverified.
-          return 'resubmit';
+          // The check could not be completed in full — this says nothing about
+          // the document. Treat it as unverified, not as clean.
+          return 'unverified';
         default:
           return 'verify-with-issuer';
       }
@@ -419,7 +416,7 @@ All timestamps are Unix integers (seconds since epoch). Convert with: `new Date(
 
 #### PDF Structure Fields
 
-When part of the analysis did not finish, or for legacy records, the counters and flags it would have filled are returned as `0`, `false` or an empty string – placeholders, not measurements. The exceptions are `xref_count` and `has_incremental_updates`, which are `null` when the number of revisions could not be established, or was not recorded for this check (older records).
+When the check could not be completed in full, or for legacy records, the counters and flags it would have filled are returned as `0`, `false` or an empty string – placeholders, not measurements. The exceptions are `xref_count` and `has_incremental_updates`, which are `null` when the number of revisions could not be established, or was not recorded for this check (older records).
 
 ##### `xref_count`
 
