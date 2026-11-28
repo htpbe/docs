@@ -135,6 +135,25 @@ Selected mock URLs (see [testing.md](./testing.md) for full list):
 - `.../test/inconclusive-online-editor.pdf` — Inconclusive, online editor origin (iLovePDF)
 - `.../test/scanned-document.pdf` — Inconclusive, scanned document
 
+### Python client
+
+An official Python client is published on [PyPI](https://pypi.org/project/htpbe/):
+
+```bash
+pip install htpbe
+```
+
+```python
+from htpbe import Client
+
+client = Client(api_key="htpbe_live_...")
+result = client.analyze_and_wait("https://example.com/invoice.pdf")
+
+print(result["status"])  # "intact" | "modified" | "inconclusive"
+```
+
+It wraps the same two calls as the REST API. Source: [github.com/htpbe/python-client](https://github.com/htpbe/python-client).
+
 ---
 
 ## Pricing
