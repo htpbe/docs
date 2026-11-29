@@ -125,7 +125,7 @@ curl -X POST https://api.htpbe.tech/v1/analyze \
 
 Selected mock URLs (see [testing.md](./testing.md) for full list):
 
-- `.../test/clean.pdf` — Original, no modifications
+- `.../test/clean.pdf` — `intact`, no modification detected
 - `.../test/modified-low.pdf` — Modified, minor modification
 - `.../test/modified-high.pdf` — Modified, multiple updates and tool change
 - `.../test/modified-critical.pdf` — Modified, signature removed + JS detected

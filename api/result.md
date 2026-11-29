@@ -282,8 +282,8 @@ function handleResult(result) {
       return 'review';
 
     case 'intact':
-      // No structural evidence of modification.
-      return 'accept';
+      // No modification detected — not proof the document is genuine.
+      return 'no-modification-detected';
 
     case 'inconclusive':
       // Not a pass — branch on status_reason to decide handling.
@@ -880,7 +880,7 @@ const report = {
       ? 'Modified'
       : result.status === 'inconclusive'
         ? 'Unverifiable'
-        : 'Original',
+        : 'No modification detected',
 
   // Use fields not available in analyze endpoint
   details: {
