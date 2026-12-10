@@ -197,7 +197,7 @@ Full version history and release notes: [htpbe.tech/changelog](https://htpbe.tec
 
 ## Contact
 
-**Iurii Rogulia** -- Founder
-Email: mail@htpbe.tech
-Web: [htpbe.tech](https://htpbe.tech)
+**Iurii Rogulia** -- Founder  
+Email: mail@htpbe.tech  
+Web: [htpbe.tech](https://htpbe.tech)  
 Location: Lappeenranta, Finland
