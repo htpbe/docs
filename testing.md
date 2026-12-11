@@ -31,7 +31,7 @@ The key is auto-generated the first time you open the page. You can regenerate i
 
 ### Only predefined test URLs are accepted
 
-Test keys can only be used with mock URLs at `https://api.htpbe.tech/v1/test/`. Passing any other URL — including real PDFs, Vercel Blob URLs, or localhost — returns a 403 error:
+Test keys can only be used with mock URLs at `https://api.htpbe.tech/v1/test/`. Passing any other URL — including real PDFs, your own hosted files, or localhost — returns a 403 error:
 
 ```json
 {
@@ -638,7 +638,7 @@ Live keys download and analyze the URL as a real file. Passing `https://api.htpb
 Use this list before switching from test to live keys:
 
 - [ ] Application handles `status: "intact"` (original document)
-- [ ] Application handles `status: "modified"` at low, medium, and high risk
+- [ ] Application handles `status: "modified"` with each `modification_confidence` value (`high`, `certain`) and each marker id
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "consumer_software_origin"` and the `creator`/`producer` tool displayed to the user
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "online_editor_origin"` (online editor, metadata stripped)
 - [ ] Application handles `status: "inconclusive"` with `status_reason: "scanned_document"` (scanned document)

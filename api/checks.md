@@ -661,6 +661,7 @@ Invalid query parameters.
 - `offset` is negative
 - `from_date` or `to_date` not valid Unix timestamps
 - `status` is not one of `intact`, `modified`, `inconclusive`
+- `from_date` is later than `to_date`
 
 **Solution:** Check your query parameters against the documented ranges.
 

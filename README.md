@@ -165,7 +165,7 @@ It wraps the same two calls as the REST API. Source: [github.com/htpbe/python-cl
 | **Pro**        | $499/mo | 1,500         | $0.33                 |
 | **Enterprise** | Custom  | Unlimited     | $0.10–$0.20           |
 
-All plans include test API keys. Monthly billing only. The monthly quota covers both API calls and web uploads from a single pool. When a subscriber reaches their quota, further requests return `402 PAYMENT_REQUIRED` until the quota resets — add a one-time credit pack or upgrade to keep going. (Continued checking past the quota is available only by individual agreement.)
+All plans include test API keys. Monthly billing only. The monthly quota covers both API calls and web uploads from a single pool. When a subscriber reaches their quota, further requests return `402 PAYMENT_REQUIRED` until the quota resets — add a one-time credit pack or upgrade to keep going.
 
 Prices are shown in USD. Customers in the UK are billed the same figures in GBP, and customers in the EU/EEA in EUR (e.g. £15 / €15 / $15) — the number is identical across currencies. All prices exclude VAT, which is added at checkout where applicable.
 
@@ -197,7 +197,7 @@ Full version history and release notes: [htpbe.tech/changelog](https://htpbe.tec
 
 ## Contact
 
-**Iurii Rogulia** -- Founder  
-Email: mail@htpbe.tech  
-Web: [htpbe.tech](https://htpbe.tech)  
+**Iurii Rogulia** -- Founder
+Email: mail@htpbe.tech
+Web: [htpbe.tech](https://htpbe.tech)
 Location: Lappeenranta, Finland

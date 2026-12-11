@@ -22,7 +22,7 @@ Authorization: Bearer YOUR_API_KEY
 
 Each call draws from a single pool shared by API calls and web uploads. A subscriber's monthly quota is spent first; once it is used up, calls draw from any one-time credit packs on the account.
 
-When a subscriber reaches their quota with no credit pack left — or a key has no credits and no active subscription — the call returns `402 PAYMENT_REQUIRED`. Add a one-time credit pack or upgrade your plan to continue. Continued checking past the monthly quota ("overage") is not enabled by default; it is available only by individual agreement.
+When a subscriber reaches their quota with no credit pack left — or a key has no credits and no active subscription — the call returns `402 PAYMENT_REQUIRED`. Add a one-time credit pack or upgrade your plan to continue.
 
 Every check that returns a result uses one credit or quota unit — including an `inconclusive` result with `status_reason: "analysis_incomplete"` (see [Analysis Interrupted](#analysis-interrupted)). A request that ends in an error and returns no result uses nothing. That includes an analysis stopped by a fault on our side: it returns the [Analysis Interrupted](#analysis-interrupted) error, never a partial result.
 
@@ -446,7 +446,7 @@ No credits remaining to run this check.
 }
 ```
 
-**Cause:** Your account has no credit source for this request — either a subscriber who has used the monthly quota and has no credit pack left, or a key with no credits and no active subscription. (Continued checking past the monthly quota is available only by individual agreement.)
+**Cause:** Your account has no credit source for this request — either a subscriber who has used the monthly quota and has no credit pack left, or a key with no credits and no active subscription.
 
 **Solution:**
 
@@ -528,11 +528,11 @@ File exceeds size limit.
 {
   "error": "File size exceeds limit",
   "code": "file_too_large",
-  "details": "Maximum file size is 10 MB, received 15 MB"
+  "details": "Maximum file size is 10 MB, server reported 15 MB"
 }
 ```
 
-**Cause:** PDF file is larger than 10 MB (10,485,760 bytes).
+**Cause:** PDF file is larger than 10 MB (10,485,760 bytes). `details` reads `Maximum file size is 10 MB, server reported N MB` when the host announced the size up front, or `Maximum file size is 10 MB, exceeded after N MB` when the limit was crossed during the download.
 
 **Solution:**
 

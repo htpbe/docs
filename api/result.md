@@ -764,10 +764,10 @@ Returned when the check ID format is invalid.
 **Causes:**
 
 - `id` is empty string
-- `id` is not a valid UUID v4 (e.g. `abc123`, `12345678-1234-1234-1234-12345678`)
+- `id` is not a valid UUID (e.g. `abc123`, `12345678-1234-1234-1234-12345678`)
 - `id` contains invalid characters
 
-**Solution:** Ensure you're using the full UUID v4 returned by `POST /api/v1/analyze` or from the `id` field in `GET /api/v1/checks`. Format: `xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx` (32 hex digits with 4 hyphens).
+**Solution:** Ensure you're using the full UUID returned by `POST /api/v1/analyze` or from the `id` field in `GET /api/v1/checks`. Format: `xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx` (32 hex digits with 4 hyphens).
 
 ---
 
@@ -809,8 +809,7 @@ Check not found or access denied.
 
 1. Check ID doesn't exist in the database
 2. Check ID belongs to another API client (data isolation)
-3. Check ID is malformed but passed basic validation
-4. A test API key was used with a check id that isn't one of the predefined synthetic ids — test keys never resolve real checks, even ones created by the same account with a live key
+3. A test API key was used with a check id that isn't one of the predefined synthetic ids — test keys never resolve real checks, even ones created by the same account with a live key
 
 **Security Note:** For privacy, we intentionally don't distinguish between "doesn't exist" and "belongs to another client". This prevents enumeration attacks.
 
