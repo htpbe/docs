@@ -263,7 +263,7 @@ Returns a `ResultResponse` object containing all stored analysis data for the ch
 - **Description:** Explains why the result is inconclusive.
 - **Values:**
   - `"consumer_software_origin"` — the PDF was created by consumer software (Microsoft Word, LibreOffice, Google Docs, etc.) or a freely available HTML-to-PDF renderer. These tools let anyone create a document from scratch, so there is no meaningful "original" to compare against. For a file that _claims_ institutional origin (a payslip, an invoice, a bank statement), this origin is itself a strong signal to route for review — a real payroll or banking system does not distribute documents this way. **If the document will support a financial or compliance decision, verify its content directly with the issuing organisation.**
-  - `"online_editor_origin"` — the PDF was processed through an online editing service (iLovePDF, Smallpdf, PDF24, etc.). These services strip original metadata, making provenance verification impossible.
+  - `"online_editor_origin"` — the PDF was produced by an online document platform that can also create documents from scratch (for example PandaDoc, airSlate, signNow, pdfFiller or Pdfcrowd), so the check cannot tell a fresh document from a re-processed one. A PDF produced by an online service that only edits or converts existing PDFs (for example iLovePDF) is `modified` instead, with the `HTPBE_ONLINE_EDITOR_ORIGIN` marker and no `status_reason`.
   - `"scanned_document"` — the PDF is a scanned document. Anyone can print and scan a document, so its content cannot be confirmed through a structural check. **If the document will support a financial or compliance decision, request the original digital file from the issuing organisation.**
   - `"unverifiable_metadata"` — the document's history after creation could not be established, so the check cannot confirm that it is unchanged. That is not a finding that the document was edited, and not a statement that it is clean. **If the document will support a financial or compliance decision, confirm its content directly with the issuing organisation.**
   - `"filled_form_origin"` — the PDF is a form with filled-in fields, so a structural check cannot certify what it currently shows. **If the document will support a financial or compliance decision, request the issuer's own copy.**
@@ -291,7 +291,7 @@ function handleResult(result) {
         case 'scanned_document':
         // Scanned document — content cannot be confirmed through a structural check.
         case 'online_editor_origin':
-        // Processed through an online editor — original metadata stripped.
+        // Produced by an online document platform — origin cannot be confirmed.
         case 'unverifiable_metadata':
         // Post-creation history could not be established — cannot certify unchanged.
         case 'filled_form_origin':
@@ -652,27 +652,28 @@ When the check could not be completed in full, or for legacy records, the counte
 }
 ```
 
-#### Example Response — Inconclusive (Online Editor Origin)
+#### Example Response — Modified (Online Editor Reprocessing)
+
+A PDF whose `producer` is an online service that only edits or converts existing PDFs (here iLovePDF) is `modified`, not `inconclusive`. There is no `status_reason`, and `HTPBE_ONLINE_EDITOR_ORIGIN` appears in `modification_markers`. Other markers may accompany it, depending on the file.
 
 ```json
 {
-  "id": "00000000-0000-4000-8000-000000000014",
-  "filename": "inconclusive-online-editor.pdf",
-  "check_date": null,
-  "file_size": 312000,
+  "id": "506a6b1b-1360-48a2-b389-abb346f85d04",
+  "filename": "offer-letter.pdf",
+  "check_date": 1736542583,
+  "file_size": 541742,
   "algorithm_version": "X.Y.Z",
   "current_algorithm_version": "X.Y.Z",
-  "status": "inconclusive",
-  "status_reason": "online_editor_origin",
-  "creation_date": null,
-  "modification_date": null,
-  "creator": null,
-  "producer": "iLovePDF",
+  "status": "modified",
+  "creation_date": 1786516032,
+  "modification_date": 1786516032,
+  "creator": "Microsoft® Word 2016",
+  "producer": "www.ilovepdf.com",
   "creator_truncated": false,
   "producer_truncated": false,
-  "modification_confidence": "none",
+  "modification_confidence": "high",
   "date_sequence_valid": true,
-  "metadata_completeness_score": 15,
+  "metadata_completeness_score": 80,
   "xref_count": 1,
   "has_incremental_updates": false,
   "update_chain_length": 1,
@@ -685,11 +686,11 @@ When the check could not be completed in full, or for legacy records, the counte
   "object_count": 110,
   "has_javascript": false,
   "has_embedded_files": false,
-  "modification_markers": [],
+  "modification_markers": ["HTPBE_ONLINE_EDITOR_ORIGIN"],
   "usage_caution": {
     "safe_for_automated_adverse_decision": false,
-    "recommended_action": "request_from_issuer",
-    "message": "The check could not confirm this document’s integrity, which is not proof of fraud. Confirm the content directly with the issuing organisation or route it to human review — do not treat inconclusive as an automatic rejection."
+    "recommended_action": "route_to_human_review",
+    "message": "Structural evidence of post-creation modification was found. Route this document to a human reviewer before any decision — do not use this verdict as the sole basis for an automatic adverse decision against a person."
   }
 }
 ```
